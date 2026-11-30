@@ -66,12 +66,29 @@ The first build takes a few minutes. When the log says `Server listening`, open
 
 Stop it with `Ctrl+C`; `docker compose down` removes the containers (your data stays in a Docker volume).
 
+### Or use the `mingle` host tool
+
+`./mingle up` (Windows: `.\mingle up`) does the same, and also picks the next free port if 3000 is
+taken (`--port 4000` to choose), listens on every interface by default (`--lan` or `--localhost` to
+narrow it), generates a private LiveKit secret, and can start a Cloudflare tunnel alongside:
+
+```bash
+./mingle up --quick-tunnel     # instant https://….trycloudflare.com address to share, no account
+./mingle tunnel setup          # your own https://mingle.example.com via Cloudflare Zero Trust (+ Access)
+./mingle service install       # start at boot/login (launchd, systemd or Windows Startup)
+```
+
+Setting up a **Mac mini**, Raspberry Pi or Windows box from scratch: `scripts/setup-mac.sh`,
+`scripts/setup-linux.sh` or `scripts\setup-windows.ps1` install Docker, Node and cloudflared for you.
+Guides: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
+
 Tips:
 
 - Allow camera and microphone when the browser asks. Click the 3D view to capture the mouse; Esc frees it.
-- Browsers only allow cameras on `localhost` or HTTPS. To play with people on other computers, deploy
-  Mingle behind HTTPS (see [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
-- If port 3000, 5432 or 7880-7882 is already in use, stop the other app or change the left-hand port in `docker-compose.yml`.
+- Browsers only allow cameras on `localhost` or HTTPS. To play with people on other computers, use a
+  Cloudflare tunnel ([docs/CLOUDFLARE.md](docs/CLOUDFLARE.md)) or deploy Mingle behind HTTPS
+  ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
+- If port 3000, 5432 or 7880-7882 is already in use, `./mingle up` moves to the next free ports for you.
 
 ## Develop
 
@@ -95,7 +112,8 @@ apps/web/src/world   The 3D venue: engine, venue builder, avatars, bots, LiveKit
 apps/web/src/pages   Landing page, solo demo, event entry, dashboard, team, billing
 apps/server          Fastify API, Postgres schema and migrations, integration tests
 deploy/              LiveKit development config
-docs/                Architecture, deployment and roadmap
+scripts/             `mingle` host tool (ports, Cloudflare tunnel/Access, auto-start) and setup scripts
+docs/                Architecture, deployment, self-hosting, Cloudflare and roadmap
 e2e/                 Two-browser smoke test
 ```
 

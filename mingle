@@ -1,0 +1,8 @@
+#!/bin/sh
+# Mingle host tool for macOS and Linux. Run "./mingle help". Windows: .\mingle.cmd
+DIR="$(cd "$(dirname "$0")" && pwd)"
+for n in node /opt/homebrew/bin/node /usr/local/bin/node; do
+  if command -v "$n" >/dev/null 2>&1; then exec "$n" "$DIR/scripts/mingle.mjs" "$@"; fi
+done
+echo "Node.js 20+ is needed. On a Mac run scripts/setup-mac.sh, on Linux scripts/setup-linux.sh." >&2
+exit 1

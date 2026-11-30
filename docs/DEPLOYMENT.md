@@ -1,5 +1,8 @@
 # Deploying Mingle
 
+Hosting on your own Mac mini, Raspberry Pi or Windows PC instead? See [SELF_HOSTING.md](SELF_HOSTING.md)
+and [CLOUDFLARE.md](CLOUDFLARE.md).
+
 Mingle needs three things in production:
 
 1. **The Mingle app**: one Docker image (API + web app), stateless, scale horizontally.
