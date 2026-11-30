@@ -440,6 +440,7 @@ export class WorldSession {
     else this.blocked.delete(id);
     const avatar = this.world.getAvatar(id);
     if (avatar) avatar.root.visible = !on;
+    this.updateScreen();
     this.events.onRosterChange?.();
     this.events.onSocialChange?.();
   }
@@ -789,6 +790,7 @@ export class WorldSession {
     let el: HTMLVideoElement | null = null;
     const all: Participant[] = [local, ...this.room.remoteParticipants.values()];
     for (const p of all) {
+      if (this.blocked.has(p.identity)) continue;
       const v = this.videoEls.get(this.videoKey(p.identity, Track.Source.ScreenShare));
       if (v) {
         owner = p;
@@ -798,7 +800,7 @@ export class WorldSession {
     }
     if (!el) {
       for (const p of all) {
-        if (this.world.zoneOf(p.identity) !== 'stage' || !this.canPresent(p.identity)) continue;
+        if (this.blocked.has(p.identity) || this.world.zoneOf(p.identity) !== 'stage' || !this.canPresent(p.identity)) continue;
         const v = this.videoEls.get(this.videoKey(p.identity, Track.Source.Camera));
         if (v) {
           owner = p;

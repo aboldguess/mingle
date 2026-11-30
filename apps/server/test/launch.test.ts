@@ -131,6 +131,13 @@ describe('safety: reports and bans', () => {
     const again = await guest.post(`/api/meetings/${code}/join`, { displayName: 'Troll' });
     expect(again.data.identity).toBe(first.data.identity); // same browser, same guest id
 
+    // Everyone in the room can see that identity; sending it back as the cookie must not let you become them.
+    const forger = new Client(ctx.app);
+    forger.cookie = `mingle_guest=${first.data.identity.slice(2).padEnd(32, '0')}`;
+    expect((await forger.post(`/api/meetings/${code}/join`, { displayName: 'Imposter' })).data.identity).not.toBe(first.data.identity);
+    forger.cookie = `mingle_guest=${first.data.identity.slice(2)}`;
+    expect((await forger.post(`/api/meetings/${code}/join`, { displayName: 'Imposter' })).data.identity).not.toBe(first.data.identity);
+
     expect((await host.client.post(`/api/meetings/${code}/participants/${first.data.identity}/ban`, { name: 'Troll' })).statusCode).toBe(200);
     expect(ctx.media.calls.at(-1)).toEqual({ op: 'removeParticipant', args: [`mingle-${code}`, first.data.identity] });
     const blocked = await guest.post(`/api/meetings/${code}/join`, { displayName: 'Not a troll' });

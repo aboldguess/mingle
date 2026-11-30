@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
@@ -31,16 +31,21 @@ const CODE_RE = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
 
 /**
  * Guests keep the same identity in this browser across joins (a long-lived,
- * HttpOnly cookie), so a host's ban sticks when they rejoin.
+ * HttpOnly cookie), so a host's ban sticks when they rejoin. The cookie holds a
+ * secret; the public identity is a hash of it, so knowing someone's identity
+ * (everyone in the room sees it) doesn't let you join as them.
  */
 export const GUEST_COOKIE = 'mingle_guest';
+export function guestIdFromSecret(secret: string): string {
+  return `g_${createHash('sha256').update(secret).digest('hex').slice(0, 16)}`;
+}
 function guestIdentity(req: FastifyRequest, reply: FastifyReply, secure: boolean): string {
-  let id = req.cookies[GUEST_COOKIE];
-  if (!id || !/^[0-9a-f]{16}$/.test(id)) {
-    id = randomBytes(8).toString('hex');
-    reply.setCookie(GUEST_COOKIE, id, { path: '/api/meetings', httpOnly: true, sameSite: 'lax', secure, maxAge: 365 * 24 * 60 * 60 });
+  let secret = req.cookies[GUEST_COOKIE];
+  if (!secret || !/^[0-9a-f]{32}$/.test(secret)) {
+    secret = randomBytes(16).toString('hex');
+    reply.setCookie(GUEST_COOKIE, secret, { path: '/api/meetings', httpOnly: true, sameSite: 'lax', secure, maxAge: 365 * 24 * 60 * 60 });
   }
-  return `g_${id}`;
+  return guestIdFromSecret(secret);
 }
 
 async function isBanned(db: Db, meetingId: string, identity: string): Promise<boolean> {
