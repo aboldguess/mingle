@@ -183,3 +183,7 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .studio-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); }
 .studio-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.4rem 0.6rem; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
 .studio-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
+.host-panel .person { flex-wrap: wrap; }
+.person-more { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px 14px; }
+.person-more select, .person-more textarea { width: 100%; font: inherit; font-size: 0.8rem; }
+.report-note { margin: 8px 0 2px; padding: 6px 8px; border-radius: 8px; background: rgba(214,92,92,0.14); border: 1px solid rgba(214,92,92,0.4); }

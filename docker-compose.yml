@@ -3,8 +3,14 @@
 # Or let the host tool pick free ports, exposure and public URLs (and a Cloudflare tunnel):
 #   ./mingle up        (Windows: .\mingle up)        see docs/SELF_HOSTING.md
 # The MINGLE_* variables below are set by that tool; the defaults match plain `docker compose up`.
+# Keep container logs from filling the disk: about 50 MB per service.
+x-logging: &logging
+  driver: json-file
+  options: { max-size: "10m", max-file: "5" }
+
 services:
   postgres:
+    logging: *logging
     image: postgres:16-alpine
     restart: unless-stopped
     environment:
@@ -20,6 +26,7 @@ services:
       retries: 10
 
   livekit:
+    logging: *logging
     image: livekit/livekit-server:v1.13.11
     restart: unless-stopped
     command: --config /etc/livekit.yaml
@@ -32,6 +39,7 @@ services:
       - "${MINGLE_RTC_BIND:-0.0.0.0}:${MINGLE_LIVEKIT_UDP_PORT:-7882}:${MINGLE_LIVEKIT_UDP_PORT:-7882}/udp"
 
   app:
+    logging: *logging
     build: .
     restart: unless-stopped
     depends_on:
@@ -49,6 +57,14 @@ services:
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
       STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:-}
+      # Email, alerts and the legal pages: set with `mingle email setup` and `mingle alerts setup`.
+      # Without SMTP_URL, emails (and their links) are written to the app log instead.
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-Mingle <no-reply@localhost>}
+      OPERATOR_NAME: ${OPERATOR_NAME:-The operator of this Mingle server}
+      CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      BLOCKED_WORDS: ${BLOCKED_WORDS:-}
     ports: ["${MINGLE_BIND:-0.0.0.0}:${MINGLE_PORT:-3000}:3000"]
 
 volumes:

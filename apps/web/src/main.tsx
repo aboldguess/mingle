@@ -12,7 +12,9 @@ import { DashboardPage } from './pages/Dashboard';
 import { HomeRedirect } from './pages/HomeRedirect';
 import { InvitePage } from './pages/Invite';
 import { LandingPage } from './pages/Landing';
-import { LoginPage, SignupPage } from './pages/Auth';
+import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage, VerifyEmailPage } from './pages/Auth';
+import { LegalPage } from './pages/Legal';
+import { installErrorReporting } from './site';
 import { SettingsPage } from './pages/Settings';
 import { TeamPage } from './pages/Team';
 import { SessionProvider } from './session';
@@ -20,6 +22,8 @@ import { SessionProvider } from './session';
 // The video room pulls in the media SDK, so load it only when someone opens a meeting.
 const MeetingPage = lazy(() => import('./pages/Meeting').then((m) => ({ default: m.MeetingPage })));
 const PlayPage = lazy(() => import('./pages/Play').then((m) => ({ default: m.PlayPage })));
+
+installErrorReporting();
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
@@ -29,6 +33,13 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/" element={<LandingPage />} />
           <Route path="/login" element={<LoginPage />} />
           <Route path="/signup" element={<SignupPage />} />
+          <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/reset-password" element={<ResetPasswordPage />} />
+          <Route path="/verify-email" element={<VerifyEmailPage />} />
+          <Route path="/terms" element={<LegalPage doc="terms" />} />
+          <Route path="/privacy" element={<LegalPage doc="privacy" />} />
+          <Route path="/cookies" element={<LegalPage doc="cookies" />} />
+          <Route path="/conduct" element={<LegalPage doc="conduct" />} />
           <Route path="/invite/:token" element={<InvitePage />} />
           <Route path="/play" element={<Suspense fallback={<div className="world-loading">Loading…</div>}><PlayPage /></Suspense>} />
           <Route path="/m/:code" element={<Suspense fallback={<div className="world-loading">Loading…</div>}><MeetingPage /></Suspense>} />

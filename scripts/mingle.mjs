@@ -40,6 +40,20 @@ ${c.bold('Video (LiveKit)')}
   mingle livekit cloud           Use a LiveKit Cloud project (no router changes needed)
   mingle livekit local           Use the LiveKit container on this machine
 
+${c.bold('Look after it')}
+  mingle health [--alert]        Is Mingle up? Are email, alerts and backups set up?
+  mingle backup                  Back up the database now (kept in .mingle/backups, newest 14)
+  mingle backup list             Show backups
+  mingle backup schedule [--time 03:30]   Back up every night (launchd, systemd timer or Task Scheduler)
+  mingle backup unschedule
+  mingle backup copy-to <folder> Also copy each backup there (external disk, iCloud Drive…); "off" to stop
+  mingle backup ping <url>       Tell healthchecks.io (or similar) after each backup, so you hear if they stop
+  mingle restore <file> [--yes]  Put a backup back (takes a safety backup first)
+  mingle email setup             Send real email through your provider's SMTP (Gmail, iCloud, Fastmail…)
+  mingle email test <address>    Send a test email from the running app
+  mingle alerts setup            Get a phone or Slack/Discord alert when something breaks
+  mingle alerts test
+
 ${c.bold('Start automatically')}
   mingle service install [--port n] [--localhost|--lan]   launchd (macOS), systemd (Linux), Startup (Windows)
   mingle service uninstall | status
@@ -47,7 +61,7 @@ ${c.bold('Start automatically')}
 Settings live in .mingle/settings.env (git-ignored).
 `;
 
-const BOOLEANS = ['localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
+const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
 
 async function doctor() {
   let ok = true;
@@ -80,7 +94,7 @@ async function doctor() {
 
 async function main(argv) {
   const { _: pos, flags } = parseArgs(argv, { booleans: BOOLEANS, aliases: { d: 'detach', p: 'port', h: 'help' } });
-  const [cmd = 'help', sub] = pos;
+  const [cmd = 'help', sub, arg] = pos;
   if (flags.help || cmd === 'help') {
     console.log(HELP);
     return 0;
@@ -89,6 +103,7 @@ async function main(argv) {
   const cf = () => import('./lib/cloudflare.mjs');
   const lk = () => import('./lib/livekit.mjs');
   const svc = () => import('./lib/service.mjs');
+  const ops = () => import('./lib/ops.mjs');
   switch (cmd) {
     case 'up':
     case 'start':
@@ -102,6 +117,44 @@ async function main(argv) {
       return (await stack()).logs(flags);
     case 'doctor':
       return doctor();
+    case 'health':
+      return (await ops()).health(flags);
+    case 'backup': {
+      const m = await ops();
+      if (!sub) return m.backup(flags);
+      if (sub === 'list') return m.listBackups();
+      if (sub === 'schedule') return m.scheduleBackups(flags);
+      if (sub === 'unschedule') return m.unscheduleBackups();
+      if (sub === 'copy-to') {
+        if (!arg) throw new UserError('Where to? mingle backup copy-to /Volumes/Backup/Mingle   (or "off")');
+        const { writeSettings } = await import('./lib/util.mjs');
+        writeSettings({ MINGLE_BACKUP_COPY_DIR: arg === 'off' ? null : arg });
+        log.ok(arg === 'off' ? 'Backups stay on this machine only.' : `Each backup will also be copied to ${arg}`);
+        return 0;
+      }
+      if (sub === 'ping') {
+        if (!arg) throw new UserError('mingle backup ping https://hc-ping.com/<uuid>   (or "off")');
+        const { writeSettings } = await import('./lib/util.mjs');
+        writeSettings({ MINGLE_BACKUP_PING_URL: arg === 'off' ? null : arg });
+        log.ok(arg === 'off' ? 'Backup check-ins off.' : 'Each backup will check in there; set it to expect one a day.');
+        return 0;
+      }
+      break;
+    }
+    case 'restore':
+      return (await ops()).restore(flags, sub);
+    case 'email': {
+      const m = await ops();
+      if (sub === 'setup') return m.emailSetup(flags);
+      if (sub === 'test') return m.emailTest(flags, arg);
+      break;
+    }
+    case 'alerts': {
+      const m = await ops();
+      if (sub === 'setup') return m.alertsSetup(flags);
+      if (sub === 'test') return m.alertsTest();
+      break;
+    }
     case 'tunnel': {
       const m = await cf();
       if (sub === 'setup') return m.tunnelSetup(flags);

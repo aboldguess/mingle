@@ -216,6 +216,9 @@ export function PreJoinStudio(props: {
           <ProfileFields value={props.profile} onChange={props.onProfile} />
         )}
         <button className="btn btn-primary btn-lg" type="submit" disabled={props.busy || !choices.username.trim()}>{props.joinLabel}</button>
+        <p className="small muted" style={{ margin: 0 }}>
+          Be kind: by joining you agree to the <a href="/conduct" target="_blank" rel="noreferrer">code of conduct</a>. You can block or report anyone from the People list.
+        </p>
       </div>
     </form>
   );

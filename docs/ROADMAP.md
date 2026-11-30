@@ -39,7 +39,7 @@ face to face, using video-game technology. Its promises, and how far Mingle has 
 | Discussion groups in one call; facilitators visit tables | Done |
 | "Objectives" thought bubbles, expertise colour coding | Name tags done; colour coding not started |
 | Matchmaking abilities against requirements, auto-manoeuvring | Keyword matching done; AI and LinkedIn not started |
-| Whiteboards and slide areas | Whiteboards done; slide upload in progress (chunk 0) |
+| Whiteboards and slide areas | Done: whiteboards, PDF and PowerPoint slides on the big screen |
 | Live transcripts over heads, translation | Own-speech captions (Chrome/Edge) done; translation not started |
 | UI that mirrors Zoom/Skype but keeps a unique feel | Done (bottom bar, first-run tips) |
 | Tailored tools for organisers, venue owners, attendees | Organiser tools started; venue owners not started |
@@ -73,9 +73,9 @@ account, organisation, LiveKit and Stripe plumbing.
 3. **Pricing is Zoom-shaped.** Plans charge per host seat and cut free events off at 40 minutes. An
    event organiser thinks in events and attendees, and being cut off mid-keynote is the opposite of
    fun.
-4. **No production basics.** No transactional email (so no password reset, verification or
-   reminders), no file storage (needed for slides), no error tracking, no legal pages, no load test,
-   no way to report or block someone.
+4. ~~**No production basics.**~~ Done in chunk 1 for self-hosting (2026-11-30): email, password
+   reset, backups, alerts, report/block/ban, legal pages and a load-test script. A real load test
+   on the Mac mini is still to run.
 5. **Events are still "meetings"** in the API, with no registration, agenda, speakers or sponsors.
 
 The chunks in section 7 fix these in order of how much they block revenue.
@@ -204,9 +204,9 @@ Each chunk ships on its own and is sized in pull requests of roughly the size Mi
 built in so far (S = 1 to 2, M = 3 to 5, L = 6 or more). Chunks with the same milestone can run in
 parallel.
 
-### Chunk 0: Make it feel right (in progress)
+### Chunk 0: Make it feel right (done)
 
-Fixes and features Phil asked for on 2026-11-17, being built in a separate thread now.
+Fixes and features Phil asked for on 2026-11-17. Shipped in PR #121 (merged 2026-11-19).
 
 - Telly heads tilt the correct way: looking up shows the head tilting up to others (pitch is
   currently inverted for remote viewers).
@@ -223,34 +223,59 @@ Fixes and features Phil asked for on 2026-11-17, being built in a separate threa
 - Pre-join set-up: frame your webcam (zoom and position) so your face fills the telly at the right
   size, and customise your avatar with a live, slowly rotating preview that waves now and then.
 
-**Done when:** all six work in a two-browser test and Phil signs off. *Size: M.*
+**Done:** all six are covered by the two-browser smoke test (`e2e/venue.smoke.cjs`). *Size: M.*
 
-### Chunk 1: Production foundations
+### Chunk 1: Production foundations, self-hosted first (done)
 
-Everything a paying customer assumes is there.
+Everything a paying customer assumes is there, running on Phil's own Mac mini while everything is
+tested. Managed hosting stays an option for later (DEPLOYMENT.md); nothing here ties Mingle to it.
+Shipped in PR #122 (host tool) and PR #123 (everything else below).
 
-- **Hosting**: one region (UK/EU) on a managed platform (for example Fly.io or Render for the app,
-  Neon or a managed Postgres, LiveKit Cloud), custom domain and HTTPS, staging plus production,
-  deploy on merge, nightly database backups with a tested restore.
-- **Object storage** (S3 or Cloudflare R2) for slides, logos and later recordings, with size and type
-  checks and virus scanning of uploads.
-- **Transactional email** (Postmark, Resend or SES): verification, password reset, invitations,
-  event reminders. Unsubscribe and preferences from day one.
-- **Observability**: Sentry for errors in the browser and server, uptime checks, a status page,
-  LiveKit webhooks into logs.
-- **Load test**: 100 then 300 headless bot clients in one venue, measuring frame rate, bandwidth and
-  CPU on a mid-range laptop. Fix the worst offenders (for example only subscribing to video within a
-  radius, lower texture sizes, a "low power" mode).
-- **Browser support**: Chrome, Edge, Safari and Firefox on desktop, with a friendly message on
-  unsupported devices and a WebGL fallback screen.
-- **Trust and safety**: report and block a person, host ban for the event, word filter on names,
-  tags and chat, an abuse inbox, and a code of conduct shown on entry.
-- **Legal**: terms of service, privacy policy, cookie notice, a data processing agreement for
-  business customers, and records of processing (UK GDPR). Proximity and conversation data counts
-  as personal data, so the privacy policy must cover chunk 3 before it ships.
+- **Hosting on your own machine** (PR #122): `./mingle up` builds and runs Postgres, LiveKit and
+  the app with Docker, picks free ports, and puts Mingle on your domain over HTTPS through a
+  Cloudflare tunnel, with optional Cloudflare Access. Setup scripts for macOS, Linux/Raspberry Pi
+  and Windows, auto-start at login or boot, Mac mini power settings. See SELF_HOSTING.md.
+- **Backups**: `mingle backup` (database dump, newest 14 kept), `mingle backup schedule` (nightly
+  via launchd, a systemd timer or Task Scheduler), `mingle backup copy-to <folder>` for a copy off
+  the machine, `mingle backup ping <url>` so healthchecks.io tells you if backups stop, and
+  `mingle restore <file>` (takes a safety backup first). Backup and restore are tested against the
+  real Postgres container.
+- **Email through your own provider's SMTP** (Gmail, iCloud, Fastmail, Microsoft 365, Brevo or any
+  SMTP server) with `mingle email setup` and `mingle email test`. Without SMTP, emails and their
+  links go to the app log, so everything still works while testing. Sign-up sends an email
+  confirmation, there is "Forgot your password?" (one-hour, single-use links that sign you out
+  everywhere else), and team invitations are emailed.
+- **Knowing when something breaks**: browser crashes and server errors go to the log and, with
+  `mingle alerts setup`, to your phone (ntfy) or a Slack/Discord channel, deduplicated so one fault
+  is one alert. Failed backups and safety reports alert too. `mingle health` checks the app, the
+  database, the public address, email, alerts and the last backup. For "the Mac is off" alerts,
+  point a free external monitor (healthchecks.io, UptimeRobot) at `/readyz`.
+- **Trust and safety**: anyone can block someone (hidden and silent, for them only, remembered
+  per event) or report them from the People list. Reports go to the host in the venue, by email
+  to the host and to `CONTACT_EMAIL`, and to the alert channel. Hosts can ban: removed now and
+  refused when they rejoin (guests are recognised by a cookie). A word filter masks strong
+  profanity and slurs in chat, captions and name tags and refuses them in names and event titles
+  (add your own with `BLOCKED_WORDS`). The code of conduct is linked before anyone enters.
+- **Legal pages**: terms, privacy notice, cookies and code of conduct, written for a UK operator
+  and describing what this code really does with data. They fill in `OPERATOR_NAME` and
+  `CONTACT_EMAIL`. Old sessions, used email links, audit entries and reports over 12 months old
+  are deleted automatically, as the privacy notice says. **Have them reviewed before inviting the
+  public.**
+- **Browser support**: browsers without WebGL, WebRTC or Web Audio get a friendly page naming
+  what is missing instead of a blank screen (and the server hears about it).
+- **Load test**: `e2e/load.cjs` fills an event with walking, chatting bots (cameras on or off)
+  and reports join times, dropped connections and an observer's frame rate. Run it from a second
+  computer against the Mac mini with 10, 25, then 50 bots before the first pilot.
+- **Container logs** are capped at about 50 MB per service so the disk can't fill.
 
-**Done when:** a stranger can sign up, reset a password, host a 100-person event on the production
-domain, and we hear about any error before they tell us. *Size: L.*
+Still to do before strangers pay: run the load test on the Mac mini and fix what it finds
+(subscribing only to nearby video is the likely first fix), a low-power mode for older laptops, a
+staging copy on the same machine, a data processing agreement for business customers, and a
+lawyer's read of the legal pages. Uploaded files are not stored yet (slides are converted and
+handed straight back), so object storage waits until something needs it, probably recordings.
+
+**Done when:** a stranger can sign up, reset a password, join an event on Phil's domain, and Phil
+hears about any error, failed backup or safety report before anyone tells him. *Size: L.*
 
 ### Chunk 2: Mingle Passport and real events
 
@@ -464,7 +489,9 @@ the talk or the conversation.
    (£49/£149/£299) and the Free/Host/Pro shape?
 2. **First niche.** Networking events and company socials first, conferences later. Agree?
 3. **Free plan.** Recommended: attendee cap with no time limit, instead of today's 40-minute cut-off.
-4. **Hosting.** Recommended: a managed UK/EU platform with LiveKit Cloud to launch; self-host later.
+4. **Hosting.** Decided (2026-11-30): self-host on a Mac mini while testing, with Cloudflare for
+   HTTPS. Still open: LiveKit Cloud for video (recommended, no router changes) or local LiveKit
+   with router port forwards (see CLOUDFLARE.md).
 5. **Pilot customers.** Which three to five organisers from your network should we line up for
    milestone A?
 6. **Name.** Mingle publicly, with Talking Heads as the story behind it, or the other way round?

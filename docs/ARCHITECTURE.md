@@ -55,6 +55,23 @@ Networking uses LiveKit only; there is no separate game server.
 - **Bandwidth**: adaptive stream is off; instead each remote camera's simulcast layer is chosen by distance (high under 6 m, medium under 14 m, low beyond, paused beyond 32 m). Presenters always get high.
 - **Big screen**: a screen share wins; otherwise the camera of whoever stands on stage; otherwise the idle card. Screen sharing is offered only on stage.
 
+## Email, alerts and safety
+
+- **Email** (`services/mailer.ts`): SMTP through `SMTP_URL` (any provider), or written to the log
+  when unset. Verification and password-reset links are single-use tokens in `email_tokens`; only
+  their SHA-256 is stored. A reset signs the account out everywhere else.
+- **Alerts** (`services/alerts.ts`): server 5xx errors, browser errors posted to
+  `/api/client-errors`, and safety reports go to `ALERT_WEBHOOK_URL` (ntfy, Slack, Discord or any
+  JSON webhook), at most once per distinct problem every 10 minutes.
+- **Safety** (`routes/safety.ts`): reports need the reporter's LiveKit join token, so only people in
+  the event can file them; they are stored in `reports` and emailed to the host and `CONTACT_EMAIL`.
+  Bans live in `meeting_bans` and are checked on every join and admission. Guests keep one identity
+  per browser through the `mingle_guest` cookie so bans stick. Blocking is client-side only
+  (`WorldSession.setBlocked`). The word filter (`lib/filter.ts`, mirrored in
+  `apps/web/src/world/filter.ts`) masks chat, captions and tags and refuses names and titles.
+- **Retention** (`services/retention.ts`): an hourly job deletes expired sessions, used email links,
+  and audit entries and reports older than 12 months, matching the privacy notice.
+
 ## Repository layout
 
 ```

@@ -85,8 +85,37 @@ export function AppShell() {
         </div>
       </aside>
       <main className="main">
+        {me.user.emailVerified === false && <VerifyBanner email={me.user.email} />}
         <Outlet context={{ details, reload } satisfies OrgOutlet} />
       </main>
+    </div>
+  );
+}
+
+function VerifyBanner({ email }: { email: string }) {
+  const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [message, setMessage] = useState('');
+  const send = async () => {
+    setState('sending');
+    try {
+      await api('/auth/verify-email/send', { body: {} });
+      setState('sent');
+    } catch (err) {
+      setMessage((err as Error).message);
+      setState('error');
+    }
+  };
+  return (
+    <div className="verify-banner small" role="status">
+      {state === 'sent' ? (
+        <>Sent. Check {email} for a link from Mingle.</>
+      ) : (
+        <>
+          Please confirm your email ({email}) so invitations and password resets reach you.{' '}
+          <button className="btn btn-sm" onClick={send} disabled={state === 'sending'}>{state === 'sending' ? 'Sending…' : 'Resend the link'}</button>
+          {state === 'error' && <span className="error"> {message}</span>}
+        </>
+      )}
     </div>
   );
 }

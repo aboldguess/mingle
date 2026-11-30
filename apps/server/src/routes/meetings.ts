@@ -3,11 +3,12 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { admissionRequests, meetings, memberships, organizations, users, type Meeting, type Organization, type User } from '../db/schema.js';
+import { admissionRequests, meetingBans, meetings, memberships, organizations, users, type Meeting, type Organization, type User } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { requireOrgRole, requireUser, roleAtLeast } from '../lib/auth.js';
 import { newMeetingCode } from '../lib/crypto.js';
 import { badRequest, forbidden, HttpError, notFound, paymentRequired, unauthorized } from '../lib/errors.js';
+import { hasBlockedWord, maskText } from '../lib/filter.js';
 import { effectivePlan, PLANS } from '../plans.js';
 import { convertDeckToPdf, MAX_DECK_BYTES, PPTX_TYPE } from '../services/convert.js';
 import { roomNameFor, type MediaService } from '../services/livekit.js';
@@ -27,6 +28,31 @@ const meetingInput = z.object({
 const joinBody = z.object({ displayName: z.string().trim().min(1).max(80).optional() });
 
 const CODE_RE = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+
+/**
+ * Guests keep the same identity in this browser across joins (a long-lived,
+ * HttpOnly cookie), so a host's ban sticks when they rejoin.
+ */
+export const GUEST_COOKIE = 'mingle_guest';
+function guestIdentity(req: FastifyRequest, reply: FastifyReply, secure: boolean): string {
+  let id = req.cookies[GUEST_COOKIE];
+  if (!id || !/^[0-9a-f]{16}$/.test(id)) {
+    id = randomBytes(8).toString('hex');
+    reply.setCookie(GUEST_COOKIE, id, { path: '/api/meetings', httpOnly: true, sameSite: 'lax', secure, maxAge: 365 * 24 * 60 * 60 });
+  }
+  return `g_${id}`;
+}
+
+async function isBanned(db: Db, meetingId: string, identity: string): Promise<boolean> {
+  const rows = await db
+    .select({ identity: meetingBans.identity })
+    .from(meetingBans)
+    .where(and(eq(meetingBans.meetingId, meetingId), eq(meetingBans.identity, identity)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+const BANNED = () => forbidden('The host has removed you from this event');
 
 export function serializeMeeting(m: Meeting, appUrl: string) {
   return {
@@ -57,7 +83,7 @@ interface MeetingAccess {
   isHost: boolean;
 }
 
-async function loadMeeting(db: Db, code: string, user: User | null): Promise<MeetingAccess> {
+export async function loadMeeting(db: Db, code: string, user: User | null): Promise<MeetingAccess> {
   if (!CODE_RE.test(code)) throw notFound('Meeting not found');
   const [row] = await db
     .select({ meeting: meetings, org: organizations })
@@ -78,7 +104,7 @@ async function loadMeeting(db: Db, code: string, user: User | null): Promise<Mee
   return { ...row, role, isHost };
 }
 
-function requireHost(access: MeetingAccess) {
+export function requireHost(access: MeetingAccess) {
   if (!access.isHost) throw forbidden('Only the host can do that');
 }
 
@@ -131,7 +157,8 @@ async function issueJoin(
 }
 
 export const meetingRoutes: FastifyPluginAsync = async (app) => {
-  const { db, media, config } = app.deps;
+  const { db, media, config, blockedWords } = app.deps;
+  const secureCookies = config.APP_URL.startsWith('https://');
 
   // ----- Organisation scoped -----
 
@@ -164,6 +191,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     const user = requireUser(req);
     const { org } = await requireOrgRole(db, user, req.params.orgId);
     const body = meetingInput.parse(req.body ?? {});
+    body.title = maskText(body.title, blockedWords);
     let meeting: Meeting | undefined;
     for (let attempt = 0; attempt < 5 && !meeting; attempt++) {
       [meeting] = await db
@@ -203,6 +231,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     const access = await loadMeeting(db, req.params.code, user);
     requireHost(access);
     const body = meetingInput.partial().parse(req.body ?? {});
+    if (body.title) body.title = maskText(body.title, blockedWords);
     const [updated] = await db.update(meetings).set(body).where(eq(meetings.id, access.meeting.id)).returning();
     await audit(db, req, { orgId: access.org.id, actorId: user.id, action: 'meeting.updated', target: access.meeting.code });
     return { meeting: serializeMeeting(updated!, config.APP_URL) };
@@ -237,6 +266,10 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
 
       const name = user?.name ?? body.displayName;
       if (!name) throw badRequest('Enter your name to join', 'name_required');
+      if (!user && hasBlockedWord(name, blockedWords)) throw badRequest('Please choose a different name', 'name_not_allowed');
+
+      const identity = user ? `u_${user.id}` : guestIdentity(req, reply, secureCookies);
+      if (!access.isHost && (await isBanned(db, meeting.id, identity))) throw BANNED();
 
       // Waiting room: anyone outside the organisation waits for the host.
       if (meeting.waitingRoom && !access.role) {
@@ -247,7 +280,6 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(202).send({ status: 'waiting', requestId: request!.id });
       }
 
-      const identity = user ? `u_${user.id}` : `g_${randomBytes(8).toString('hex')}`;
       const result = await issueJoin({ db, media }, access, { identity, name, isHost: access.isHost, email: user?.email });
       await audit(db, req, { orgId: org.id, actorId: user?.id, action: 'meeting.joined', target: meeting.code, metadata: { identity, guest: !user } });
       return result;
@@ -255,7 +287,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
   );
 
   // Waiting guests poll this until the host admits or denies them.
-  app.get<{ Params: { code: string; requestId: string } }>('/meetings/:code/admission/:requestId', async (req) => {
+  app.get<{ Params: { code: string; requestId: string } }>('/meetings/:code/admission/:requestId', async (req, reply) => {
     const access = await loadMeeting(db, req.params.code, req.user);
     if (!/^[0-9a-f-]{36}$/i.test(req.params.requestId)) throw notFound();
     const [request] = await db
@@ -273,7 +305,8 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
       .where(and(eq(admissionRequests.id, request.id), eq(admissionRequests.status, 'admitted')))
       .returning();
     if (!claimed.length) throw badRequest('This admission was already used', 'consumed');
-    const identity = request.userId ? `u_${request.userId}` : `g_${randomBytes(8).toString('hex')}`;
+    const identity = request.userId ? `u_${request.userId}` : guestIdentity(req, reply, secureCookies);
+    if (await isBanned(db, access.meeting.id, identity)) throw BANNED();
     const [waiting] = request.userId ? await db.select({ email: users.email }).from(users).where(eq(users.id, request.userId)) : [];
     return issueJoin({ db, media }, access, { identity, name: request.displayName, isHost: false, email: waiting?.email });
   });

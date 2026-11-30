@@ -3,7 +3,10 @@ import Stripe from 'stripe';
 import { buildApp } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
 import { createDb } from '../src/db/client.js';
+import { buildWordList } from '../src/lib/filter.js';
+import { MemoryAlerter } from '../src/services/alerts.js';
 import type { JoinGrant, MediaService } from '../src/services/livekit.js';
+import { MemoryMailer } from '../src/services/mailer.js';
 
 export class FakeMedia implements MediaService {
   url = 'wss://livekit.test';
@@ -41,6 +44,8 @@ export interface TestCtx {
   app: FastifyInstance;
   media: FakeMedia;
   stripe: Stripe;
+  mailer: MemoryMailer;
+  alerts: MemoryAlerter;
   close: () => Promise<void>;
 }
 
@@ -49,11 +54,15 @@ export async function createTestApp(overrides: Record<string, string> = {}): Pro
   const { db, pool } = createDb(config.DATABASE_URL);
   const media = new FakeMedia();
   const stripe = new Stripe(config.STRIPE_SECRET_KEY!);
-  const app = await buildApp({ config, db, media, stripe });
+  const mailer = new MemoryMailer();
+  const alerts = new MemoryAlerter();
+  const app = await buildApp({ config, db, media, stripe, mailer, alerts, blockedWords: buildWordList(config.BLOCKED_WORDS) });
   return {
     app,
     media,
     stripe,
+    mailer,
+    alerts,
     close: async () => {
       await app.close();
       await pool.end();

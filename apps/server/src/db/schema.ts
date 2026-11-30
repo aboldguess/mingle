@@ -166,6 +166,62 @@ export const auditLogs = pgTable(
   (t) => [index('audit_logs_org_created_idx').on(t.orgId, t.createdAt)],
 );
 
+/** Single-use email links: address verification and password reset. Only the hash is stored. */
+export const emailTokens = pgTable(
+  'email_tokens',
+  {
+    id: id(),
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    purpose: text('purpose').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    /** For verification: the address being verified, so a later email change can't reuse it. */
+    email: text('email').notNull(),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    usedAt: timestamp('used_at', { withTimezone: true }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('email_tokens_hash_unique').on(t.tokenHash), index('email_tokens_user_idx').on(t.userId, t.purpose)],
+);
+
+/** Someone reported another person at an event. Reviewed by the organiser and the server operator. */
+export const reports = pgTable(
+  'reports',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    reporterIdentity: text('reporter_identity').notNull(),
+    reporterUserId: uuid('reporter_user_id').references(() => users.id, { onDelete: 'set null' }),
+    reportedIdentity: text('reported_identity').notNull(),
+    reportedName: text('reported_name').notNull(),
+    reason: text('reason').notNull(),
+    details: text('details'),
+    status: text('status').notNull().default('open'),
+    createdAt: createdAt(),
+    resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    resolvedBy: uuid('resolved_by').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (t) => [index('reports_meeting_idx').on(t.meetingId, t.status)],
+);
+
+/** People a host banned from an event: they are removed and cannot join it again. */
+export const meetingBans = pgTable(
+  'meeting_bans',
+  {
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    identity: text('identity').notNull(),
+    name: text('name'),
+    bannedBy: uuid('banned_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.identity] })],
+);
+
 /** Processed Stripe webhook event ids, for idempotency. */
 export const stripeEvents = pgTable('stripe_events', {
   id: text('id').primaryKey(),

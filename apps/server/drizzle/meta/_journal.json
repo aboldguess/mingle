@@ -15,6 +15,13 @@
       "when": 1794931693350,
       "tag": "0001_presenters",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1796071475475,
+      "tag": "0002_email_safety",
+      "breakpoints": true
     }
   ]
 }

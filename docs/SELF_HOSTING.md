@@ -78,6 +78,98 @@ powershell -ExecutionPolicy Bypass -File scripts\setup-windows.ps1   # Docker De
 Startup folder, so it runs when you sign in; tick **Start Docker Desktop when you sign in** in
 Docker Desktop's settings too. Logs: `%LOCALAPPDATA%\Mingle\mingle.log`.
 
+## Before you invite real people
+
+A checklist for the Mac mini (each command is explained below):
+
+1. `./mingle email setup`, restart with `./mingle up`, then `./mingle email test you@example.com`.
+2. `./mingle alerts setup` so your phone hears about errors, failed backups and safety reports.
+3. `./mingle backup`, then `./mingle backup schedule` (nightly at 03:30), and
+   `./mingle backup copy-to "/Volumes/Backup/Mingle"` (or a folder in iCloud Drive) for a copy off
+   the Mac.
+4. Free external checks: a [healthchecks.io](https://healthchecks.io) check for backups
+   (`./mingle backup ping https://hc-ping.com/<uuid>`, expecting one a day), and an UptimeRobot or
+   healthchecks.io HTTP check on `https://<your-domain>/readyz` so you hear if the Mac itself goes
+   down. A machine can't report its own power cut.
+5. Read `/terms`, `/privacy`, `/cookies` and `/conduct` on your site. They fill in your name and
+   contact email, but get them reviewed before inviting the public.
+6. Run a load test from another computer (below) before the first big event.
+7. `./mingle health` any time to see all of the above at a glance.
+
+### Email
+
+Mingle sends a handful of emails: confirming a new account's address, password resets, team
+invitations and safety reports. It sends them through your existing email provider's SMTP server,
+so nothing new to sign up for:
+
+```bash
+./mingle email setup        # pick Gmail, iCloud, Fastmail, Microsoft 365, Brevo or any SMTP server
+./mingle up                 # restart so the app picks it up
+./mingle email test you@example.com
+```
+
+Gmail and iCloud need an *app password* (the setup tells you where to make one), not your normal
+password. Gmail allows around 500 emails a day, which is plenty while testing; for bigger events a
+sending service such as Brevo (free tier), Postmark or Amazon SES delivers more reliably. The
+password is kept in `.mingle/settings.env`, readable only by your user.
+
+Until email is set up, every email (with its link) is written to the app log instead, so you can
+still test sign-up and password reset: `./mingle logs` and look for `email (not sent`.
+
+### Alerts
+
+```bash
+./mingle alerts setup       # ntfy phone app (recommended) or a Slack/Discord webhook
+./mingle alerts test
+```
+
+You get one short message per problem (repeats are held back for 10 minutes): server errors,
+browser crashes reported by visitors, failed backups and safety reports. ntfy is a free app for
+iPhone and Android; the setup makes a private topic name for you.
+
+### Backups
+
+| Command | What it does |
+| --- | --- |
+| `mingle backup` | Dump the database to `.mingle/backups/` now. The newest 14 are kept (`--keep 30`, or `MINGLE_BACKUP_KEEP` in settings). |
+| `mingle backup list` | Show them. |
+| `mingle backup schedule [--time 03:30]` | Back up every night. macOS: a launchd agent (runs when the Mac wakes if it was asleep). Linux: a systemd timer. Windows: Task Scheduler. |
+| `mingle backup unschedule` | Stop the nightly backup. |
+| `mingle backup copy-to <folder>` | Also copy each backup to an external disk or cloud folder, pruned the same way. `off` to stop. |
+| `mingle backup ping <url>` | Check in with healthchecks.io (or similar) after each backup, and report failures. |
+| `mingle restore <file> [--yes]` | Replace the database with a backup. Takes a safety backup first; people in a live event are dropped. |
+
+Backups hold personal data (names, emails, password hashes), so keep copies somewhere private.
+They are standard `pg_dump` files: `pg_restore` works on them without Mingle.
+
+### Load testing
+
+`e2e/load.cjs` fills an event with headless bots that walk around, chat and wave, and measures
+what one more attendee experiences. Run it from a **different computer** to the Mac mini, because
+each bot is a full browser:
+
+```bash
+npm install                 # once, in a clone of the repository
+# Create an event with guests allowed and the door queue off, then:
+EVENT_URL=https://mingle.example.com/m/abc-defg-hij BOTS=10 node e2e/load.cjs
+BOTS=25 CAMERA=0 MINUTES=5 EVENT_URL=… node e2e/load.cjs     # lighter bots, longer run
+```
+
+It prints join times, how many stayed connected, the observer's frame rate and any page errors,
+and exits non-zero if bots failed. A laptop runs about 10 to 25 bots; use two or three computers
+at once for more. Watch `./mingle logs` and Activity Monitor on the Mac mini while it runs.
+
+### Safety settings
+
+| Setting (in `.mingle/settings.env`) | What it does |
+| --- | --- |
+| `OPERATOR_NAME` | Who runs this Mingle, shown on the legal pages and emails (set by `mingle email setup`). |
+| `CONTACT_EMAIL` | Where privacy requests and safety reports go. |
+| `BLOCKED_WORDS` | Extra words for the filter, comma separated. |
+
+Hosts see reports in the People panel during an event and can ban from there. Banned people are
+refused if they rejoin that event; signed-in people by account, guests by a cookie in their browser.
+
 ## `mingle up` options
 
 | Option | What it does |

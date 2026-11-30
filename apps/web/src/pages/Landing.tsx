@@ -152,7 +152,10 @@ export function LandingPage() {
           ))}
         </div>
       </section>
-      <footer className="footer">© {new Date().getFullYear()} Mingle · Where Zoom Meets Doom</footer>
+      <footer className="footer">
+        © {new Date().getFullYear()} Mingle · Where Zoom Meets Doom
+        <span className="footer-links"> · <Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link> · <Link to="/cookies">Cookies</Link> · <Link to="/conduct">Code of conduct</Link></span>
+      </footer>
     </div>
   );
 }

@@ -78,5 +78,5 @@ export function roleAtLeast(role: OrgRole, min: OrgRole): boolean {
 }
 
 export function publicUser(user: User) {
-  return { id: user.id, email: user.email, name: user.name, createdAt: user.createdAt };
+  return { id: user.id, email: user.email, name: user.name, emailVerified: Boolean(user.emailVerifiedAt), createdAt: user.createdAt };
 }

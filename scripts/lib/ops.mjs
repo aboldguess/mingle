@@ -1,0 +1,410 @@
+// Day-to-day running of a self-hosted Mingle: backups and restores (with a nightly schedule),
+// outgoing email, alerts when something breaks, and a health check.
+import { spawn } from 'node:child_process';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { LIVEKIT_CONFIG_REL, composeArgs, composeCommand } from './stack.mjs';
+import { REPO_ROOT, STATE_DIR, UserError, ask, askSecret, c, capture, confirm, ensureDir, homeDir, isLinux, isMac, isWindows, log, readSettings, run, writeSettings } from './util.mjs';
+
+const SCRIPT = path.join(REPO_ROOT, 'scripts', 'mingle.mjs');
+const DEFAULT_KEEP = 14;
+
+function compose() {
+  const cmd = composeCommand();
+  if (!cmd) throw new UserError('Docker Compose is not available. Run: mingle doctor');
+  return cmd;
+}
+
+/** Environment compose needs to parse docker-compose.yml outside of `mingle up`. */
+function composeEnv() {
+  const settings = readSettings();
+  const passthrough = Object.fromEntries(Object.entries(settings).filter(([k]) => !k.startsWith('MINGLE_')));
+  return { ...process.env, ...passthrough, MINGLE_LIVEKIT_CONFIG: LIVEKIT_CONFIG_REL };
+}
+
+function isRunning(service) {
+  const [cmd, pre] = compose();
+  const r = capture(cmd, [...pre, ...composeArgs(['ps', '--status', 'running', '--services'])], { env: composeEnv() });
+  return r.code === 0 && r.stdout.split(/\s+/).includes(service);
+}
+
+export const backupDir = (settings = readSettings()) => settings.MINGLE_BACKUP_DIR || path.join(STATE_DIR, 'backups');
+
+export function backupName(now = new Date()) {
+  const p = (n) => String(n).padStart(2, '0');
+  return `mingle-${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}.dump`;
+}
+
+/** Oldest-first list of backups to delete so only `keep` remain. */
+export function backupsToPrune(names, keep) {
+  const ours = names.filter((n) => /^mingle-\d{8}-\d{6}\.dump$/.test(n)).sort();
+  return ours.slice(0, Math.max(0, ours.length - keep));
+}
+
+/** Tell a healthchecks.io-style URL (MINGLE_BACKUP_PING_URL) how the backup went. */
+async function ping(url, ok, detail) {
+  if (!url) return;
+  try {
+    await fetch(ok ? url : `${url.replace(/\/$/, '')}/fail`, { method: 'POST', body: detail ?? '', signal: AbortSignal.timeout(10000) });
+  } catch (err) {
+    log.warn(`Could not reach ${url}: ${err.message}`);
+  }
+}
+
+/** Run a command and stream its stdout into a file. */
+function streamToFile(cmd, args, file, env) {
+  return new Promise((resolve) => {
+    const out = fs.createWriteStream(file, { mode: 0o600 });
+    const child = spawn(cmd, args, { cwd: REPO_ROOT, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let err = '';
+    child.stdout.pipe(out);
+    child.stderr.on('data', (d) => (err += d));
+    child.on('error', (e) => resolve({ code: 1, err: e.message }));
+    child.on('close', (code) => out.end(() => resolve({ code, err })));
+  });
+}
+
+function streamFromFile(cmd, args, file, env) {
+  return new Promise((resolve) => {
+    const child = spawn(cmd, args, { cwd: REPO_ROOT, env, stdio: ['pipe', 'inherit', 'pipe'] });
+    let err = '';
+    child.stderr.on('data', (d) => (err += d));
+    fs.createReadStream(file).pipe(child.stdin);
+    child.on('error', (e) => resolve({ code: 1, err: e.message }));
+    child.on('close', (code) => resolve({ code, err }));
+  });
+}
+
+export async function backup(flags) {
+  const settings = readSettings();
+  const dir = ensureDir(flags.dir ?? backupDir(settings));
+  const keep = Number(flags.keep ?? settings.MINGLE_BACKUP_KEEP ?? DEFAULT_KEEP);
+  const [cmd, pre] = compose();
+  const env = composeEnv();
+  if (!isRunning('postgres')) {
+    await ping(settings.MINGLE_BACKUP_PING_URL, false, 'database not running');
+    await alert(settings.ALERT_WEBHOOK_URL, 'Backup failed', 'The database is not running, so no backup was taken.');
+    throw new UserError('The database is not running. Start Mingle first (mingle up -d).');
+  }
+  const file = path.join(dir, backupName());
+  const partial = `${file}.partial`;
+  const r = await streamToFile(cmd, [...pre, ...composeArgs(['exec', '-T', 'postgres', 'pg_dump', '-U', 'mingle', '-d', 'mingle', '--format=custom', '--compress=6'])], partial, env);
+  const size = fs.existsSync(partial) ? fs.statSync(partial).size : 0;
+  if (r.code !== 0 || size < 100) {
+    fs.rmSync(partial, { force: true });
+    const why = r.err.trim().split('\n').pop() || `pg_dump exited with ${r.code}`;
+    await ping(settings.MINGLE_BACKUP_PING_URL, false, why);
+    await alert(settings.ALERT_WEBHOOK_URL, 'Backup failed', why);
+    throw new UserError(`Backup failed: ${why}`);
+  }
+  fs.renameSync(partial, file);
+  log.ok(`Backed up the database to ${file} (${(size / 1024).toFixed(0)} KB)`);
+
+  const copyDir = flags.copyTo ?? settings.MINGLE_BACKUP_COPY_DIR;
+  if (copyDir) {
+    try {
+      ensureDir(copyDir);
+      fs.copyFileSync(file, path.join(copyDir, path.basename(file)));
+      for (const old of backupsToPrune(fs.readdirSync(copyDir), keep)) fs.rmSync(path.join(copyDir, old), { force: true });
+      log.ok(`Copied to ${copyDir}`);
+    } catch (err) {
+      log.warn(`Could not copy the backup to ${copyDir}: ${err.message}`);
+      await alert(settings.ALERT_WEBHOOK_URL, 'Backup copy failed', `${copyDir}: ${err.message}`);
+    }
+  }
+  for (const old of backupsToPrune(fs.readdirSync(dir), keep)) fs.rmSync(path.join(dir, old), { force: true });
+  await ping(settings.MINGLE_BACKUP_PING_URL, true);
+  return 0;
+}
+
+export function listBackups() {
+  const dir = backupDir();
+  const names = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => n.endsWith('.dump')).sort() : [];
+  if (!names.length) log.info(`No backups yet in ${dir}. Make one with: mingle backup`);
+  for (const n of names) log.info(`${n}  ${(fs.statSync(path.join(dir, n)).size / 1024).toFixed(0)} KB`);
+  return 0;
+}
+
+export async function restore(flags, file) {
+  if (!file) throw new UserError('Which backup? mingle restore <file>   (see: mingle backup list)');
+  const full = fs.existsSync(file) ? file : path.join(backupDir(), file);
+  if (!fs.existsSync(full)) throw new UserError(`No such backup: ${file}`);
+  if (!isRunning('postgres')) throw new UserError('Start Mingle first (mingle up -d), then restore.');
+  log.warn(`This replaces everything in the database with ${path.basename(full)}. People in a live event will be dropped.`);
+  if (!flags.yes && !(await confirm('Restore now?', false))) return 1;
+  log.info('Taking a safety backup of the current data first…');
+  await backup({ keep: 1000 });
+  const [cmd, pre] = compose();
+  const env = composeEnv();
+  await run(cmd, [...pre, ...composeArgs(['stop', 'app'])], { env });
+  const r = await streamFromFile(cmd, [...pre, ...composeArgs(['exec', '-T', 'postgres', 'pg_restore', '-U', 'mingle', '-d', 'mingle', '--clean', '--if-exists', '--no-owner', '--single-transaction'])], full, env);
+  await run(cmd, [...pre, ...composeArgs(['start', 'app'])], { env });
+  if (r.code !== 0) throw new UserError(`Restore failed, your data was left as it was: ${r.err.trim().split('\n').slice(-3).join(' ')}`);
+  log.ok(`Restored ${path.basename(full)}. Mingle is starting again.`);
+  return 0;
+}
+
+// ------------------------------------------------------------------ nightly schedule
+
+const BACKUP_LABEL = 'com.mingle.backup';
+const macBackupPlist = () => path.join(homeDir(), 'Library', 'LaunchAgents', `${BACKUP_LABEL}.plist`);
+
+export function parseTime(text = '03:30') {
+  const m = String(text).match(/^([01]?\d|2[0-3]):([0-5]\d)$/);
+  if (!m) throw new UserError(`Use a 24-hour time like 03:30 (got "${text}")`);
+  return { hour: Number(m[1]), minute: Number(m[2]) };
+}
+
+export function backupPlist({ node, hour, minute, logFile }) {
+  const x = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${BACKUP_LABEL}</string>
+  <key>ProgramArguments</key>
+  <array><string>${x(node)}</string><string>${x(SCRIPT)}</string><string>backup</string></array>
+  <key>WorkingDirectory</key><string>${x(REPO_ROOT)}</string>
+  <key>EnvironmentVariables</key>
+  <dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/Applications/Docker.app/Contents/Resources/bin</string><key>NO_COLOR</key><string>1</string></dict>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>${hour}</integer><key>Minute</key><integer>${minute}</integer></dict>
+  <key>StandardOutPath</key><string>${x(logFile)}</string>
+  <key>StandardErrorPath</key><string>${x(logFile)}</string>
+</dict>
+</plist>
+`;
+}
+
+export function systemdBackupUnits({ node, user, hour, minute }) {
+  const p = (n) => String(n).padStart(2, '0');
+  return {
+    service: `[Unit]
+Description=Mingle database backup
+After=docker.service
+
+[Service]
+Type=oneshot
+User=${user}
+WorkingDirectory=${REPO_ROOT}
+Environment=NO_COLOR=1
+ExecStart=${node} ${SCRIPT} backup
+`,
+    timer: `[Unit]
+Description=Nightly Mingle database backup
+
+[Timer]
+OnCalendar=*-*-* ${p(hour)}:${p(minute)}:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+`,
+  };
+}
+
+export async function scheduleBackups(flags) {
+  const { hour, minute } = parseTime(flags.time ?? '03:30');
+  const node = process.execPath;
+  const when = `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+  if (isMac) {
+    const logDir = ensureDir(path.join(homeDir(), 'Library', 'Logs', 'Mingle'));
+    const plist = macBackupPlist();
+    ensureDir(path.dirname(plist));
+    fs.writeFileSync(plist, backupPlist({ node, hour, minute, logFile: path.join(logDir, 'backup.log') }));
+    const domain = `gui/${os.userInfo().uid}`;
+    capture('launchctl', ['bootout', domain, plist]);
+    const r = capture('launchctl', ['bootstrap', domain, plist]);
+    if (r.code !== 0) throw new UserError(`launchctl bootstrap failed: ${r.stderr.trim()}`);
+    log.ok(`Nightly backup at ${when}. If the Mac is asleep then, it runs when it wakes. Log: ${path.join(logDir, 'backup.log')}`);
+  } else if (isLinux) {
+    const units = systemdBackupUnits({ node, user: os.userInfo().username, hour, minute });
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mingle-'));
+    fs.writeFileSync(path.join(tmp, 'mingle-backup.service'), units.service);
+    fs.writeFileSync(path.join(tmp, 'mingle-backup.timer'), units.timer);
+    const sudo = process.getuid?.() === 0 ? (a) => run(a[0], a.slice(1)) : (a) => run('sudo', a);
+    for (const f of ['mingle-backup.service', 'mingle-backup.timer']) {
+      if ((await sudo(['install', '-m', '644', path.join(tmp, f), `/etc/systemd/system/${f}`])) !== 0) throw new UserError('Could not install the backup timer.');
+    }
+    await sudo(['systemctl', 'daemon-reload']);
+    await sudo(['systemctl', 'enable', '--now', 'mingle-backup.timer']);
+    log.ok(`Nightly backup at ${when} (systemctl list-timers mingle-backup).`);
+  } else if (isWindows) {
+    const r = capture('schtasks', ['/Create', '/F', '/SC', 'DAILY', '/ST', when, '/TN', 'Mingle backup', '/TR', `"${node}" "${SCRIPT}" backup`]);
+    if (r.code !== 0) throw new UserError(`schtasks failed: ${r.stderr.trim() || r.stdout.trim()}`);
+    log.ok(`Nightly backup at ${when} (Task Scheduler: "Mingle backup").`);
+  } else {
+    throw new UserError(`Scheduling is not supported on ${process.platform}; run "mingle backup" from cron instead.`);
+  }
+  const s = readSettings();
+  if (!s.MINGLE_BACKUP_COPY_DIR) log.info('Tip: keep a copy off this machine too: mingle backup copy-to <folder> (an external disk or iCloud Drive folder).');
+  if (!s.MINGLE_BACKUP_PING_URL) log.info('Tip: get told if backups stop: create a free check at healthchecks.io and run: mingle backup ping <url>');
+  return 0;
+}
+
+export async function unscheduleBackups() {
+  if (isMac) {
+    capture('launchctl', ['bootout', `gui/${os.userInfo().uid}`, macBackupPlist()]);
+    fs.rmSync(macBackupPlist(), { force: true });
+  } else if (isLinux) {
+    const sudo = process.getuid?.() === 0 ? (a) => run(a[0], a.slice(1)) : (a) => run('sudo', a);
+    await sudo(['systemctl', 'disable', '--now', 'mingle-backup.timer']);
+    await sudo(['rm', '-f', '/etc/systemd/system/mingle-backup.timer', '/etc/systemd/system/mingle-backup.service']);
+    await sudo(['systemctl', 'daemon-reload']);
+  } else if (isWindows) {
+    capture('schtasks', ['/Delete', '/F', '/TN', 'Mingle backup']);
+  }
+  log.ok('Nightly backups switched off.');
+  return 0;
+}
+
+// ------------------------------------------------------------------ email
+
+/** Common providers: SMTP host, port and how to get a password Mingle can use. */
+export const SMTP_PRESETS = {
+  gmail: { label: 'Gmail or Google Workspace', host: 'smtp.gmail.com', port: 465, note: 'Use an App Password (myaccount.google.com/apppasswords; needs 2-Step Verification), not your normal password.' },
+  icloud: { label: 'iCloud Mail', host: 'smtp.mail.me.com', port: 587, note: 'Use an app-specific password from account.apple.com. The From address must be your iCloud address.' },
+  fastmail: { label: 'Fastmail', host: 'smtp.fastmail.com', port: 465, note: 'Create an app password under Settings > Privacy & Security.' },
+  outlook: { label: 'Outlook / Microsoft 365', host: 'smtp.office365.com', port: 587, note: 'Your tenant must allow SMTP AUTH; Microsoft is phasing it out, so a dedicated provider is more reliable.' },
+  brevo: { label: 'Brevo (free tier: 300 emails a day)', host: 'smtp-relay.brevo.com', port: 587, note: 'Use the SMTP login and key from Brevo > SMTP & API.' },
+  other: { label: 'Another SMTP server (Postmark, Amazon SES, Mailgun, your own…)', host: '', port: 587, note: 'Use the SMTP host, port, username and password your provider gives you.' },
+};
+
+export function smtpUrl({ host, port, user, pass }) {
+  const scheme = Number(port) === 465 ? 'smtps' : 'smtp';
+  const auth = user ? `${encodeURIComponent(user)}:${encodeURIComponent(pass ?? '')}@` : '';
+  return `${scheme}://${auth}${host}:${port}`;
+}
+
+export async function emailSetup(flags) {
+  log.info('Mingle sends a few emails: confirming addresses, password resets, invitations and safety reports.');
+  const keys = Object.keys(SMTP_PRESETS);
+  keys.forEach((k, i) => console.log(`  ${i + 1}. ${SMTP_PRESETS[k].label}`));
+  const pick = flags.provider ?? keys[Number(await ask('Which do you use? (number)', '1')) - 1];
+  const preset = SMTP_PRESETS[pick];
+  if (!preset) throw new UserError(`Unknown provider "${pick}"`);
+  log.info(preset.note);
+  const host = flags.host ?? (preset.host || (await ask('SMTP host (e.g. smtp.postmarkapp.com)')));
+  const port = Number(flags.smtpPort ?? (await ask('SMTP port', String(preset.port))));
+  const user = flags.user ?? (await ask('SMTP username (often your email address)'));
+  const pass = flags.password ?? (await askSecret('SMTP password (not shown)'));
+  const fromAddr = flags.from ?? (await ask('Send from address', user.includes('@') ? user : ''));
+  const operator = flags.operator ?? (await ask('Who runs this Mingle (shown on emails and legal pages)', readSettings().OPERATOR_NAME ?? ''));
+  const contact = flags.contact ?? (await ask('Contact email for privacy and safety reports', readSettings().CONTACT_EMAIL ?? fromAddr));
+  if (!host || !user || !pass || !fromAddr) throw new UserError('Host, username, password and From address are all needed.');
+  writeSettings({ SMTP_URL: smtpUrl({ host, port, user, pass }), MAIL_FROM: `Mingle <${fromAddr}>`, OPERATOR_NAME: operator, CONTACT_EMAIL: contact });
+  log.ok('Saved to .mingle/settings.env (only readable by you). Restart Mingle to use it: mingle up');
+  log.info(`Then check it works: ${c.bold('mingle email test you@example.com')}`);
+  return 0;
+}
+
+// Runs inside the app container, which has nodemailer and the SMTP settings.
+const MAIL_TEST = `
+const nodemailer = (await import('nodemailer')).default;
+if (!process.env.SMTP_URL) { console.error('SMTP_URL is not set in the running app. Run: mingle email setup, then mingle up'); process.exit(2); }
+const t = nodemailer.createTransport(process.env.SMTP_URL);
+await t.verify();
+await t.sendMail({ from: process.env.MAIL_FROM, to: process.env.MINGLE_TEST_TO, subject: 'Mingle test email', text: 'If you can read this, Mingle can send email. 🎉' });
+console.log('sent');
+`;
+
+export async function emailTest(flags, to) {
+  if (!to || !to.includes('@')) throw new UserError('Who should get the test? mingle email test you@example.com');
+  if (!isRunning('app')) throw new UserError('Start Mingle first (mingle up -d).');
+  const [cmd, pre] = compose();
+  const r = capture(cmd, [...pre, ...composeArgs(['exec', '-T', '-e', `MINGLE_TEST_TO=${to}`, 'app', 'node', '--input-type=module', '-e', MAIL_TEST])], { env: composeEnv(), timeout: 60000 });
+  if (r.code !== 0) throw new UserError(`Email test failed: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ')}`);
+  log.ok(`Sent a test email to ${to}. Check the inbox (and spam folder).`);
+  return 0;
+}
+
+// ------------------------------------------------------------------ alerts
+
+/** Same body shapes as apps/server/src/services/alerts.ts. */
+export function alertRequest(url, title, message) {
+  const host = new URL(url).hostname;
+  if (host === 'ntfy.sh' || host.startsWith('ntfy.')) return { headers: { Title: `Mingle: ${title}`, Tags: 'warning' }, body: message };
+  const json = host.endsWith('slack.com')
+    ? { text: `*Mingle*: ${message}` }
+    : host.endsWith('discord.com') || host.endsWith('discordapp.com')
+      ? { content: `**Mingle**: ${message}` }
+      : { title: `Mingle: ${title}`, text: message, content: message };
+  return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(json) };
+}
+
+export async function alert(url, title, message) {
+  if (!url) return false;
+  try {
+    const res = await fetch(url, { method: 'POST', ...alertRequest(url, title, message), signal: AbortSignal.timeout(10000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function alertsSetup(flags) {
+  log.info('Mingle can ping your phone when something breaks: server errors, browser crashes, failed backups and safety reports.');
+  console.log('  1. ntfy (free phone app, nothing to sign up for), recommended');
+  console.log('  2. A Slack or Discord channel (paste an incoming webhook URL)');
+  let url = flags.url;
+  if (!url) {
+    const choice = await ask('Which?', '1');
+    if (choice === '2') url = await ask('Webhook URL');
+    else {
+      const topic = `mingle-${crypto.randomBytes(6).toString('hex')}`;
+      url = `https://ntfy.sh/${topic}`;
+      log.info(`Install the ntfy app (iPhone/Android) and subscribe to the topic ${c.bold(topic)}.`);
+      log.info('Anyone who knows the topic name can read the alerts, so keep it to yourself.');
+      await ask('Press Enter once you have subscribed');
+    }
+  }
+  try {
+    new URL(url);
+  } catch {
+    throw new UserError('That is not a URL.');
+  }
+  writeSettings({ ALERT_WEBHOOK_URL: url });
+  const ok = await alert(url, 'Alerts are on', 'This is a test from mingle alerts setup. You will hear from Mingle here when something needs you.');
+  if (ok) log.ok('Sent a test alert. Restart Mingle to use it: mingle up');
+  else log.warn('Saved, but the test alert did not go through. Check the URL, then: mingle alerts test');
+  return 0;
+}
+
+export async function alertsTest() {
+  const url = readSettings().ALERT_WEBHOOK_URL;
+  if (!url) throw new UserError('No alert address yet. Run: mingle alerts setup');
+  if (!(await alert(url, 'Test', 'Test alert from mingle alerts test.'))) throw new UserError(`Could not post to ${url}`);
+  log.ok('Test alert sent.');
+  return 0;
+}
+
+// ------------------------------------------------------------------ health
+
+export async function health(flags) {
+  const s = readSettings();
+  const urls = [...new Set([`http://localhost:${s.MINGLE_PORT ?? 3000}`, s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : s.MINGLE_PUBLIC_URL].filter(Boolean))];
+  let ok = true;
+  for (const base of urls) {
+    try {
+      const res = await fetch(`${base}/readyz`, { signal: AbortSignal.timeout(8000), redirect: 'manual' });
+      if (res.ok) log.ok(`${base} is up (app and database)`);
+      else if (res.status >= 300 && res.status < 400) log.ok(`${base} answers (behind Cloudflare Access sign-in)`);
+      else {
+        ok = false;
+        log.warn(`${base} answered ${res.status}`);
+      }
+    } catch (err) {
+      ok = false;
+      log.warn(`${base} is not reachable: ${err.cause?.code ?? err.message}`);
+    }
+  }
+  if (!ok && flags.alert) await alert(s.ALERT_WEBHOOK_URL, 'Mingle is down', urls.join(', '));
+  log.info(`Email: ${s.SMTP_URL ? 'SMTP set up' : 'not set up (emails go to the log): mingle email setup'}`);
+  log.info(`Alerts: ${s.ALERT_WEBHOOK_URL ? 'on' : 'off: mingle alerts setup'}`);
+  const dir = backupDir(s);
+  const last = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^mingle-\d{8}-\d{6}\.dump$/.test(n)).sort().pop() : undefined;
+  log.info(`Last backup: ${last ?? 'none yet: mingle backup, then mingle backup schedule'}`);
+  return ok ? 0 : 1;
+}

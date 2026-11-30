@@ -15,6 +15,7 @@ import { type AvatarLook, cleanLook, colorFor, DEFAULT_LOOK, type Gesture, GESTU
 import type { PlayerState, World } from './engine';
 import { type Branding, isPod, type PodId } from './venue';
 import type { Stroke } from './whiteboard';
+import { maskText } from './filter';
 
 /**
  * Glue between the 3D world and a LiveKit room:
@@ -169,6 +170,10 @@ export class WorldSession {
   readonly revoked = new Set<string>();
   /** The host has hushed the audience: mics in the auditorium stay off. */
   hushed = false;
+  /** Words masked in chat, captions and name tags (from the server). */
+  blockedWords: ReadonlySet<string> = new Set();
+  /** People this viewer blocked: hidden, silent and ignored, for this viewer only. */
+  readonly blocked = new Set<string>();
   private lastHushMute = 0;
 
   constructor(
@@ -331,7 +336,7 @@ export class WorldSession {
 
   /** Share a live caption of something we just said. */
   caption(text: string) {
-    const clean = text.trim().slice(0, 200);
+    const clean = this.mask(text.trim().slice(0, 200));
     if (!clean) return;
     this.world.localAvatar.caption(clean);
     this.send({ t: 'cc', text: clean }, true);
@@ -429,8 +434,22 @@ export class WorldSession {
     this.send({ t: 'e', e: emoji }, true);
   }
 
+  /** Hide and silence someone for this viewer only. They are not told. */
+  setBlocked(id: string, on: boolean) {
+    if (on) this.blocked.add(id);
+    else this.blocked.delete(id);
+    const avatar = this.world.getAvatar(id);
+    if (avatar) avatar.root.visible = !on;
+    this.events.onRosterChange?.();
+    this.events.onSocialChange?.();
+  }
+
+  private mask(text: string) {
+    return maskText(text, this.blockedWords);
+  }
+
   chat(text: string) {
-    const clean = text.trim().slice(0, 280);
+    const clean = this.mask(text.trim().slice(0, 280));
     if (!clean) return;
     this.send({ t: 'c', text: clean }, true);
     this.world.localAvatar.say(clean);
@@ -457,6 +476,11 @@ export class WorldSession {
       return;
     }
     const avatar = this.world.getAvatar(p.identity) ?? this.world.addRemote(p.identity, p.name || 'Guest', colorFor(p.identity));
+    // Blocked people still move (so unblocking puts them in the right place), but nothing else gets through.
+    if (this.blocked.has(p.identity)) {
+      avatar.root.visible = false;
+      if (msg.t !== 's' && msg.t !== 'p') return;
+    }
     switch (msg.t) {
       case 's': {
         if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
@@ -491,7 +515,12 @@ export class WorldSession {
         break;
       case 'p': {
         if (typeof msg.tag !== 'string' || typeof msg.contact !== 'string') return;
-        const prof: Profile = { tag: msg.tag.slice(0, 60), contact: msg.contact.slice(0, 120), goal: typeof msg.goal === 'string' ? msg.goal.slice(0, 60) : '', look: cleanLook(msg.look) };
+        const prof: Profile = {
+          tag: this.mask(msg.tag.slice(0, 60)),
+          contact: this.mask(msg.contact.slice(0, 120)),
+          goal: typeof msg.goal === 'string' ? this.mask(msg.goal.slice(0, 60)) : '',
+          look: cleanLook(msg.look),
+        };
         this.profiles.set(p.identity, prof);
         avatar.setTagline(prof.tag);
         avatar.setGoal(prof.goal);
@@ -504,8 +533,11 @@ export class WorldSession {
         break;
       case 'cc':
         if (typeof msg.text !== 'string') return;
-        avatar.caption(msg.text.slice(0, 200));
-        this.events.onChat?.({ id: ++this.chatSeq, from: p.name || 'Guest', color: this.colors.get(p.identity) ?? avatar.color, text: msg.text.slice(0, 200), at: Date.now(), caption: true });
+        {
+          const text = this.mask(msg.text.slice(0, 200));
+          avatar.caption(text);
+          this.events.onChat?.({ id: ++this.chatSeq, from: p.name || 'Guest', color: this.colors.get(p.identity) ?? avatar.color, text, at: Date.now(), caption: true });
+        }
         break;
       case 'grp': {
         if (!this.isHost(p) || typeof msg.seats !== 'object' || !msg.seats) return;
@@ -578,8 +610,11 @@ export class WorldSession {
         break;
       case 'c':
         if (typeof msg.text !== 'string') return;
-        avatar.say(msg.text.slice(0, 280));
-        this.pushChat(p.name || 'Guest', this.colors.get(p.identity) ?? avatar.color, msg.text.slice(0, 280));
+        {
+          const text = this.mask(msg.text.slice(0, 280));
+          avatar.say(text);
+          this.pushChat(p.name || 'Guest', this.colors.get(p.identity) ?? avatar.color, text);
+        }
         break;
     }
   }
@@ -721,6 +756,7 @@ export class WorldSession {
           if (this.hushed && theirZone === 'auditorium' && a.source === Track.Source.Microphone && !(speaker && this.isHost(speaker))) volume = 0;
         }
       }
+      if (this.blocked.has(a.identity)) volume = 0;
       if (Math.abs(volume - a.lastVolume) > 0.01) {
         a.track.setVolume(volume);
         a.lastVolume = volume;

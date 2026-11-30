@@ -26,7 +26,7 @@ import {
 import { startNamedTunnel, startQuickTunnel } from './cloudflare.mjs';
 
 export const DEFAULTS = { port: 3000, dbPort: 5432, livekitPort: 7880, livekitTcpPort: 7881, livekitUdpPort: 7882 };
-const LIVEKIT_CONFIG_REL = './.mingle/livekit.yaml';
+export const LIVEKIT_CONFIG_REL = './.mingle/livekit.yaml';
 
 /** Pick internet / lan / localhost from flags, then settings. Internet is the default. */
 export function resolveMode(flags, settings = {}) {
@@ -90,7 +90,7 @@ export function composeCommand() {
   return null;
 }
 
-function composeArgs(extra) {
+export function composeArgs(extra) {
   return ['--project-directory', REPO_ROOT, '-f', path.join(REPO_ROOT, 'docker-compose.yml'), ...extra];
 }
 

@@ -26,7 +26,7 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
 export type Role = 'owner' | 'admin' | 'member';
 
 export interface Me {
-  user: { id: string; email: string; name: string };
+  user: { id: string; email: string; name: string; emailVerified?: boolean };
   orgs: Array<{ id: string; name: string; slug: string; plan: string; role: Role }>;
   isPlatformAdmin: boolean;
 }
