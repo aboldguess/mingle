@@ -1,0 +1,133 @@
+// Unit tests for the Mingle host tool. Run: node --test scripts/test
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { findFreePort, parseArgs, parseEnv, readSettings, writeSettings } from '../lib/util.mjs';
+import { bindFor, livekitYaml, mediaAddress, planStack, resolveMode } from '../lib/stack.mjs';
+import { isHostname, parseAllow, readOriginCert, suggestRtcHostname, tunnelConfigYaml } from '../lib/cloudflare.mjs';
+import { launchdPlist, serviceArgs, systemdUnit, windowsStartupScript } from '../lib/service.mjs';
+
+test('parseArgs handles values, booleans, negation and aliases', () => {
+  const a = parseArgs(['up', '--port', '4000', '--lan', '--no-tunnel', '-d', '--public-url=https://x.y'], {
+    booleans: ['lan', 'tunnel', 'detach'],
+    aliases: { d: 'detach' },
+  });
+  assert.deepEqual(a._, ['up']);
+  assert.deepEqual(a.flags, { port: '4000', lan: true, tunnel: false, detach: true, publicUrl: 'https://x.y' });
+  assert.deepEqual(parseArgs(['--lan', 'extra'], { booleans: ['lan'] }), { _: ['extra'], flags: { lan: true } });
+});
+
+test('settings round-trip and removal', () => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'mingle-')), 'settings.env');
+  writeSettings({ A: '1', B: 'x=y' }, file);
+  writeSettings({ A: null, C: '3' }, file);
+  assert.deepEqual(readSettings(file), { B: 'x=y', C: '3' });
+  assert.deepEqual(parseEnv('# c\nX="q"\n  Y = z \nbad line'), { X: 'q', Y: 'z' });
+});
+
+test('findFreePort skips a busy port and honours our own ports', async () => {
+  const srv = net.createServer().listen(0, '127.0.0.1');
+  await new Promise((r) => srv.once('listening', r));
+  const busy = srv.address().port;
+  try {
+    assert.notEqual(await findFreePort(busy, { hosts: ['127.0.0.1'] }), busy);
+    assert.equal(await findFreePort(busy, { hosts: ['127.0.0.1'], ownPorts: new Set([busy]) }), busy);
+  } finally {
+    srv.close();
+  }
+});
+
+test('mode and binding: internet by default, --localhost and --lan narrow it', () => {
+  assert.equal(resolveMode({}), 'internet');
+  assert.equal(resolveMode({}, { MINGLE_MODE: 'lan' }), 'lan');
+  assert.equal(resolveMode({ localhost: true }, { MINGLE_MODE: 'lan' }), 'localhost');
+  assert.throws(() => resolveMode({ localhost: true, lan: true }));
+  assert.equal(bindFor('internet').bind, '0.0.0.0');
+  assert.equal(bindFor('localhost').bind, '127.0.0.1');
+  assert.equal(bindFor('lan', '192.168.1.9').bind, '192.168.1.9');
+  assert.throws(() => bindFor('lan', undefined));
+});
+
+test('media address follows exposure', () => {
+  assert.deepEqual(mediaAddress({ mode: 'internet', publicUrl: 'http://localhost:3000' }), { nodeIp: '127.0.0.1', useExternalIp: false });
+  assert.deepEqual(mediaAddress({ mode: 'internet', publicUrl: 'https://m.example.com' }), { nodeIp: undefined, useExternalIp: true });
+  assert.deepEqual(mediaAddress({ mode: 'lan', lanIp: '10.0.0.5', publicUrl: 'https://m.example.com' }), { nodeIp: '10.0.0.5', useExternalIp: false });
+  assert.deepEqual(mediaAddress({ mode: 'internet', publicUrl: 'https://m.example.com', nodeIpOverride: '1.2.3.4' }), { nodeIp: '1.2.3.4', useExternalIp: false });
+  const y = livekitYaml({ key: 'k', secret: 's', tcpPort: 7891, udpPort: 7892, nodeIp: '127.0.0.1', useExternalIp: false });
+  assert.match(y, /tcp_port: 7891/);
+  assert.match(y, /udp_port: 7892/);
+  assert.match(y, /node_ip: 127\.0\.0\.1/);
+  assert.match(y, /k: s/);
+});
+
+test('planStack: tunnel settings give https URLs and a wss video URL', async () => {
+  const plan = await planStack(
+    { port: 3900 },
+    {
+      MINGLE_TUNNEL_ID: 'abc',
+      MINGLE_HOSTNAME: 'mingle.example.com',
+      MINGLE_RTC_HOSTNAME: 'mingle-rtc.example.com',
+      MINGLE_LIVEKIT_API_SECRET: 'x',
+      MINGLE_LIVEKIT_PORT: 7980,
+      MINGLE_LIVEKIT_TCP_PORT: 7981,
+      MINGLE_LIVEKIT_UDP_PORT: 7982,
+      MINGLE_DB_PORT: 5532,
+    },
+    { lanIps: ['192.168.1.2'] },
+  );
+  assert.equal(plan.publicUrl, 'https://mingle.example.com');
+  assert.equal(plan.livekitUrl, 'wss://mingle-rtc.example.com');
+  assert.equal(plan.env.MINGLE_TRUST_PROXY, 'true');
+  assert.equal(plan.env.MINGLE_BIND, '0.0.0.0');
+  assert.equal(plan.media.useExternalIp, true);
+  assert.ok(plan.warnings.some((w) => /forward TCP/.test(w)));
+});
+
+test('planStack: LiveKit Cloud skips local media ports; plain run stays on localhost', async () => {
+  const cloud = await planStack(
+    { localhost: true, port: 3910 },
+    { MINGLE_LIVEKIT: 'external', MINGLE_LIVEKIT_URL: 'wss://p.livekit.cloud', MINGLE_LIVEKIT_API_KEY: 'k', MINGLE_LIVEKIT_API_SECRET: 's', MINGLE_DB_PORT: 5533 },
+  );
+  assert.equal(cloud.env.MINGLE_LIVEKIT_API_URL, 'https://p.livekit.cloud');
+  assert.equal(cloud.env.MINGLE_LIVEKIT_PORT, undefined);
+  assert.equal(cloud.env.MINGLE_BIND, '127.0.0.1');
+  const plain = await planStack({ port: 3920 }, { MINGLE_LIVEKIT_API_SECRET: 's', MINGLE_DB_PORT: 5534, MINGLE_LIVEKIT_PORT: 7990, MINGLE_LIVEKIT_TCP_PORT: 7991, MINGLE_LIVEKIT_UDP_PORT: 7992 });
+  assert.equal(plain.publicUrl, 'http://localhost:3920');
+  assert.equal(plain.livekitUrl, 'ws://localhost:7990');
+  assert.equal(plain.media.nodeIp, '127.0.0.1');
+  const lan = await planStack({ lan: true, port: 3930 }, { MINGLE_LIVEKIT_API_SECRET: 's', MINGLE_DB_PORT: 5535, MINGLE_LIVEKIT_PORT: 7993, MINGLE_LIVEKIT_TCP_PORT: 7994, MINGLE_LIVEKIT_UDP_PORT: 7995 }, { lanIps: ['127.0.0.1'] });
+  assert.equal(lan.publicUrl, 'http://127.0.0.1:3930');
+  assert.equal(lan.livekitUrl, 'ws://127.0.0.1:7993');
+});
+
+test('cloudflare helpers', () => {
+  assert.equal(suggestRtcHostname('mingle.example.com'), 'mingle-rtc.example.com');
+  assert.equal(suggestRtcHostname('example.com'), 'rtc.example.com');
+  assert.ok(isHostname('mingle.example.co.uk'));
+  assert.ok(!isHostname('https://mingle.example.com'));
+  assert.deepEqual(parseAllow('a@x.com, @corp.io anyone'), [{ email: { email: 'a@x.com' } }, { email_domain: { domain: 'corp.io' } }, { everyone: {} }]);
+  assert.throws(() => parseAllow(''));
+  assert.throws(() => parseAllow('not-an-email'));
+  const y = tunnelConfigYaml({ id: 'T', credentials: 'C:\\Users\\phil\\.cloudflared\\T.json', hostname: 'a.b.com', rtcHostname: 'a-rtc.b.com', originHost: '127.0.0.1', port: 3001, livekitPort: 7880 });
+  assert.match(y, /credentials-file: "C:\\\\Users/);
+  assert.match(y, /service: http:\/\/127\.0\.0\.1:3001/);
+  assert.match(y, /hostname: a-rtc\.b\.com\n {4}service: http:\/\/127\.0\.0\.1:7880/);
+  assert.match(y, /http_status:404/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mingle-cert-'));
+  const body = Buffer.from(JSON.stringify({ zoneID: 'z1', accountID: 'acc1', apiToken: 't' })).toString('base64');
+  fs.writeFileSync(path.join(dir, 'cert.pem'), `-----BEGIN ARGO TUNNEL TOKEN-----\n${body}\n-----END ARGO TUNNEL TOKEN-----\n`);
+  assert.deepEqual(readOriginCert(path.join(dir, 'cert.pem')), { accountId: 'acc1', zoneId: 'z1' });
+});
+
+test('service definitions carry the chosen flags', () => {
+  const args = serviceArgs({ lan: true, port: '4000', tunnel: false });
+  assert.deepEqual(args, ['up', '--wait-docker', '600', '--lan', '--port', '4000', '--no-tunnel']);
+  const plist = launchdPlist({ node: '/opt/homebrew/bin/node', args, logFile: '/tmp/m.log', pathEnv: '/usr/bin' });
+  assert.match(plist, /<string>--lan<\/string>/);
+  assert.match(plist, /<key>KeepAlive<\/key><true\/>/);
+  assert.match(systemdUnit({ node: '/usr/bin/node', args, user: 'pi', pathEnv: '/usr/bin' }), /User=pi[\s\S]*ExecStart=\/usr\/bin\/node .*mingle\.mjs up --wait-docker 600 --lan/);
+  assert.match(windowsStartupScript({ node: 'C:\\Program Files\\nodejs\\node.exe', args, logFile: 'C:\\m.log' }), /"C:\\Program Files\\nodejs\\node.exe" ".*mingle\.mjs" up/);
+});

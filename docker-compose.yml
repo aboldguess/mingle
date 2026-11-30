@@ -1,13 +1,18 @@
 # Local full stack: Postgres + LiveKit (dev keys) + Mingle.
 #   docker compose up --build   then open http://localhost:3000
+# Or let the host tool pick free ports, exposure and public URLs (and a Cloudflare tunnel):
+#   ./mingle up        (Windows: .\mingle up)        see docs/SELF_HOSTING.md
+# The MINGLE_* variables below are set by that tool; the defaults match plain `docker compose up`.
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: mingle
       POSTGRES_PASSWORD: mingle
       POSTGRES_DB: mingle
-    ports: ["5432:5432"]
+    # Only this machine needs the database.
+    ports: ["127.0.0.1:${MINGLE_DB_PORT:-5432}:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U mingle"]
@@ -16,31 +21,35 @@ services:
 
   livekit:
     image: livekit/livekit-server:v1.13.11
+    restart: unless-stopped
     command: --config /etc/livekit.yaml
-    volumes: ["./deploy/livekit.dev.yaml:/etc/livekit.yaml:ro"]
+    volumes: ["${MINGLE_LIVEKIT_CONFIG:-./deploy/livekit.dev.yaml}:/etc/livekit.yaml:ro"]
     ports:
-      - "7880:7880"
-      - "7881:7881"
-      - "7882:7882/udp"
+      # Signalling (WebSocket). Media ports keep the same number inside and out, because
+      # LiveKit tells browsers which port to send to.
+      - "${MINGLE_BIND:-0.0.0.0}:${MINGLE_LIVEKIT_PORT:-7880}:7880"
+      - "${MINGLE_RTC_BIND:-0.0.0.0}:${MINGLE_LIVEKIT_TCP_PORT:-7881}:${MINGLE_LIVEKIT_TCP_PORT:-7881}"
+      - "${MINGLE_RTC_BIND:-0.0.0.0}:${MINGLE_LIVEKIT_UDP_PORT:-7882}:${MINGLE_LIVEKIT_UDP_PORT:-7882}/udp"
 
   app:
     build: .
+    restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
-      livekit: { condition: service_started }
     environment:
       DATABASE_URL: postgres://mingle:mingle@postgres:5432/mingle
-      APP_URL: http://localhost:3000
-      LIVEKIT_URL: ws://localhost:7880
-      LIVEKIT_API_URL: http://livekit:7880
-      LIVEKIT_API_KEY: devkey
-      LIVEKIT_API_SECRET: devsecret-change-me-devsecret-change-me
+      APP_URL: ${MINGLE_PUBLIC_URL:-http://localhost:3000}
+      TRUST_PROXY: ${MINGLE_TRUST_PROXY:-false}
+      LIVEKIT_URL: ${MINGLE_LIVEKIT_URL:-ws://localhost:7880}
+      LIVEKIT_API_URL: ${MINGLE_LIVEKIT_API_URL:-http://livekit:7880}
+      LIVEKIT_API_KEY: ${MINGLE_LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${MINGLE_LIVEKIT_API_SECRET:-devsecret-change-me-devsecret-change-me}
       # Optional: Stripe test-mode keys to try upgrades locally.
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
       STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
       STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:-}
-    ports: ["3000:3000"]
+    ports: ["${MINGLE_BIND:-0.0.0.0}:${MINGLE_PORT:-3000}:3000"]
 
 volumes:
   pgdata:

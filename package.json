@@ -14,9 +14,11 @@
     "dev": "npm run dev -w apps/server & npm run dev -w apps/web",
     "build": "npm run build -w apps/web && npm run build -w apps/server",
     "typecheck": "npm run typecheck -w apps/server && npm run typecheck -w apps/web",
-    "test": "npm run test -w apps/server && npm run test -w apps/web",
+    "test": "npm run test -w apps/server && npm run test -w apps/web && npm run test:scripts",
     "db:generate": "npm run db:generate -w apps/server",
     "db:migrate": "npm run db:migrate -w apps/server",
-    "start": "npm run start -w apps/server"
+    "start": "npm run start -w apps/server",
+    "test:scripts": "node --test scripts/test/mingle.test.mjs",
+    "mingle": "node scripts/mingle.mjs"
   }
 }
