@@ -57,7 +57,7 @@ if (( NODE_MAJOR >= 20 )); then
   ok "Node $(node -v)"
 else
   info "Installing Node.js 22 from NodeSource…"
-  curl -fsSL https://deb.nodesource.com/setup_22.x | $SUDO -E bash -
+  curl -fsSL https://deb.nodesource.com/setup_22.x | ${SUDO:+$SUDO -E} bash -
   $SUDO apt-get install -y nodejs
   ok "Node $(node -v)"
 fi

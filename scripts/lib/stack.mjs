@@ -172,7 +172,8 @@ export async function planStack(flags, settings, { ownPorts = new Set(), lanIps 
     flags.publicUrl ??
     (tunnel ? `https://${settings.MINGLE_HOSTNAME}` : undefined) ??
     settings.MINGLE_PUBLIC_URL ??
-    `http://localhost:${port}`
+    // In LAN mode nothing listens on localhost, and the Origin check needs the address people really use.
+    `http://${mode === 'lan' ? lanIp : 'localhost'}:${port}`
   ).replace(/\/+$/, '');
 
   let livekitUrl, livekitApiUrl, key, secret;
@@ -187,7 +188,7 @@ export async function planStack(flags, settings, { ownPorts = new Set(), lanIps 
     key = settings.MINGLE_LIVEKIT_API_KEY ?? 'mingle';
     secret = settings.MINGLE_LIVEKIT_API_SECRET;
     const rtcHost = tunnel ? settings.MINGLE_RTC_HOSTNAME : undefined;
-    livekitUrl = flags.livekitUrl ?? (rtcHost ? `wss://${rtcHost}` : settings.MINGLE_LIVEKIT_PUBLIC_URL) ?? `ws://localhost:${livekitPort}`;
+    livekitUrl = flags.livekitUrl ?? (rtcHost ? `wss://${rtcHost}` : settings.MINGLE_LIVEKIT_PUBLIC_URL) ?? `ws://${mode === 'lan' ? lanIp : 'localhost'}:${livekitPort}`;
     livekitApiUrl = 'http://livekit:7880';
     if (publicUrl.startsWith('https://') && livekitUrl.startsWith('ws://')) {
       warnings.push(
@@ -271,8 +272,8 @@ async function waitForReady(url, timeoutMs, isAlive) {
 
 function banner(plan, extra = []) {
   const lines = [`${c.green('Mingle is ready.')}`, `  Open:        ${c.bold(plan.publicUrl)}`];
-  if (plan.publicUrl !== `http://localhost:${plan.port}`) lines.push(`  This machine: http://localhost:${plan.port}`);
-  if (plan.mode === 'lan') lines.push(`  On your LAN: http://${plan.lanIp}:${plan.port}  (cameras need HTTPS on other devices; use a tunnel)`);
+  if (plan.mode !== 'lan' && plan.publicUrl !== `http://localhost:${plan.port}`) lines.push(`  This machine: http://localhost:${plan.port}`);
+  if (plan.mode === 'lan') lines.push(`  LAN only:    other devices need HTTPS for cameras (Chrome allows http://${plan.lanIp} via chrome://flags "insecure origins"), or use a tunnel`);
   if (plan.mode === 'internet' && !plan.publicUrl.startsWith('https://')) {
     const ip = lanAddresses()[0];
     if (ip) lines.push(`  Listening on all interfaces (e.g. http://${ip}:${plan.port}). For other people, add HTTPS: mingle tunnel setup`);

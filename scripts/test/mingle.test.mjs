@@ -98,6 +98,9 @@ test('planStack: LiveKit Cloud skips local media ports; plain run stays on local
   assert.equal(plain.publicUrl, 'http://localhost:3920');
   assert.equal(plain.livekitUrl, 'ws://localhost:7990');
   assert.equal(plain.media.nodeIp, '127.0.0.1');
+  const lan = await planStack({ lan: true, port: 3930 }, { MINGLE_LIVEKIT_API_SECRET: 's', MINGLE_DB_PORT: 5535, MINGLE_LIVEKIT_PORT: 7993, MINGLE_LIVEKIT_TCP_PORT: 7994, MINGLE_LIVEKIT_UDP_PORT: 7995 }, { lanIps: ['127.0.0.1'] });
+  assert.equal(lan.publicUrl, 'http://127.0.0.1:3930');
+  assert.equal(lan.livekitUrl, 'ws://127.0.0.1:7993');
 });
 
 test('cloudflare helpers', () => {
