@@ -9,6 +9,8 @@ export interface Mail {
   text: string;
   /** Optional call to action, rendered as a button in the HTML version. */
   action?: { label: string; url: string };
+  /** Files to attach, e.g. a calendar invite. */
+  attachments?: Array<{ filename: string; content: string; contentType: string }>;
 }
 
 export interface Mailer {
@@ -53,7 +55,7 @@ export function createMailer(config: Config, log: Pick<FastifyBaseLogger, 'info'
     live: true,
     async send(mail) {
       const text = mail.action ? `${mail.text}\n\n${mail.action.label}: ${mail.action.url}` : mail.text;
-      await transport.sendMail({ from: config.MAIL_FROM, to: mail.to, subject: mail.subject, text, html: renderHtml(mail, operator) });
+      await transport.sendMail({ from: config.MAIL_FROM, to: mail.to, subject: mail.subject, text, html: renderHtml(mail, operator), attachments: mail.attachments });
     },
   };
 }

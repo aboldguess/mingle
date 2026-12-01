@@ -18,6 +18,8 @@ import { meetingRoutes } from './routes/meetings.js';
 import { orgRoutes } from './routes/orgs.js';
 import { webhookRoutes } from './routes/webhooks.js';
 import { siteRoutes } from './routes/site.js';
+import { passportRoutes } from './routes/passport.js';
+import { eventRoutes } from './routes/events.js';
 import { safetyRoutes } from './routes/safety.js';
 import type { Alerter } from './services/alerts.js';
 import type { MediaService } from './services/livekit.js';
@@ -130,6 +132,8 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(webhookRoutes, { prefix: '/api/webhooks' });
   await app.register(siteRoutes, { prefix: '/api' });
   await app.register(safetyRoutes, { prefix: '/api' });
+  await app.register(passportRoutes, { prefix: '/api' });
+  await app.register(eventRoutes, { prefix: '/api' });
 
   // Serve the built SPA from the same origin in production.
   if (config.WEB_DIST_DIR && fs.existsSync(config.WEB_DIST_DIR)) {

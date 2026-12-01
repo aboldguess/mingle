@@ -75,12 +75,12 @@ export class Client {
   cookie = '';
   constructor(private app: FastifyInstance) {}
 
-  async req(method: string, url: string, body?: unknown): Promise<LightMyRequestResponse & { data: any }> {
+  async req(method: string, url: string, body?: unknown, headers: Record<string, string> = {}): Promise<LightMyRequestResponse & { data: any }> {
     const res = await this.app.inject({
       method: method as 'GET',
       url,
       payload: body as object | undefined,
-      headers: { cookie: this.cookie, origin: 'http://localhost:5173' },
+      headers: { cookie: this.cookie, origin: 'http://localhost:5173', ...headers },
     });
     const setCookie = res.headers['set-cookie'];
     if (setCookie) {

@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -12,6 +13,8 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+
+const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
 const id = () => uuid('id').primaryKey().default(sql`gen_random_uuid()`);
 const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
@@ -123,6 +126,18 @@ export const meetings = pgTable(
      * roped off: only these people (and hosts) can walk up to the podium.
      */
     presenterEmails: text('presenter_emails').array().notNull().default(sql`'{}'::text[]`),
+    /** Co-hosts get the host's controls; sponsor staff get a sponsor badge. By email, like presenters (speakers). */
+    cohostEmails: text('cohost_emails').array().notNull().default(sql`'{}'::text[]`),
+    sponsorEmails: text('sponsor_emails').array().notNull().default(sql`'{}'::text[]`),
+    /** IANA time zone the organiser plans in, e.g. "Europe/London". Times are stored in UTC. */
+    timeZone: text('time_zone').notNull().default('Europe/London'),
+    /** Most registrations accepted (null = no limit). */
+    capacity: integer('capacity'),
+    registrationOpen: boolean('registration_open').notNull().default(true),
+    /** Up to three questions asked when people register. */
+    questions: text('questions').array().notNull().default(sql`'{}'::text[]`),
+    /** Bumped on each cover upload, for cache busting. 0 = no cover. */
+    coverVersion: integer('cover_version').notNull().default(0),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -178,6 +193,8 @@ export const emailTokens = pgTable(
     tokenHash: text('token_hash').notNull(),
     /** For verification: the address being verified, so a later email change can't reuse it. */
     email: text('email').notNull(),
+    /** Magic links that save a guest's Passport: the guest identity whose cards move to the account. */
+    guestIdentity: text('guest_identity'),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     usedAt: timestamp('used_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -220,6 +237,93 @@ export const meetingBans = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.meetingId, t.identity] })],
+);
+
+/** Mingle Passport: how you look and what your name tag and card say, at every event. */
+export const passports = pgTable('passports', {
+  userId: uuid('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  color: text('color'),
+  look: jsonb('look').$type<Record<string, unknown>>(),
+  tag: text('tag').notNull().default(''),
+  goal: text('goal').notNull().default(''),
+  contact: text('contact').notNull().default(''),
+  pronouns: text('pronouns').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** An event's cover image, kept in Postgres so a self-hosted server needs no file store. */
+export const eventCovers = pgTable('event_covers', {
+  meetingId: uuid('meeting_id')
+    .primaryKey()
+    .references(() => meetings.id, { onDelete: 'cascade' }),
+  mime: text('mime').notNull(),
+  data: bytea('data').notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** People who registered on an event's public page. */
+export const registrations = pgTable(
+  'registrations',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    email: text('email').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    answers: text('answers').array().notNull().default(sql`'{}'::text[]`),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('registrations_meeting_email_unique').on(t.meetingId, sql`lower(${t.email})`), index('registrations_user_idx').on(t.userId)],
+);
+
+/**
+ * A business card someone chose to hand to someone else at an event. Handing
+ * it over is the giver's consent; the recipient keeps it in their connections
+ * book. Identities are LiveKit identities (u_<user id> or g_<guest id>).
+ */
+export const cardExchanges = pgTable(
+  'card_exchanges',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    fromIdentity: text('from_identity').notNull(),
+    fromUserId: uuid('from_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    toIdentity: text('to_identity').notNull(),
+    toUserId: uuid('to_user_id').references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    tag: text('tag').notNull().default(''),
+    goal: text('goal').notNull().default(''),
+    contact: text('contact').notNull().default(''),
+    pronouns: text('pronouns').notNull().default(''),
+    color: text('color'),
+    look: jsonb('look').$type<Record<string, unknown>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex('card_exchanges_unique').on(t.meetingId, t.fromIdentity, t.toIdentity),
+    index('card_exchanges_to_user_idx').on(t.toUserId),
+    index('card_exchanges_to_identity_idx').on(t.toIdentity),
+  ],
+);
+
+/** Private notes you keep about someone in your connections book. Keyed by their identity. */
+export const connectionNotes = pgTable(
+  'connection_notes',
+  {
+    userId: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    identity: text('identity').notNull(),
+    note: text('note').notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.identity] })],
 );
 
 /** Processed Stripe webhook event ids, for idempotency. */

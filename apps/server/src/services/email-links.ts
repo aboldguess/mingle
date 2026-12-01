@@ -4,15 +4,16 @@ import { emailTokens, type User } from '../db/schema.js';
 import { newToken, sha256 } from '../lib/crypto.js';
 import type { Mailer } from './mailer.js';
 
-export type EmailPurpose = 'verify' | 'reset';
+export type EmailPurpose = 'verify' | 'reset' | 'login';
 
 const TTL_MS: Record<EmailPurpose, number> = {
   verify: 3 * 24 * 60 * 60 * 1000,
   reset: 60 * 60 * 1000,
+  login: 60 * 60 * 1000,
 };
 
 /** Create a single-use link token. Older unused tokens for the same purpose stop working. */
-export async function issueEmailToken(db: Db, user: User, purpose: EmailPurpose): Promise<string> {
+export async function issueEmailToken(db: Db, user: User, purpose: EmailPurpose, guestIdentity?: string): Promise<string> {
   const token = newToken();
   await db
     .update(emailTokens)
@@ -23,13 +24,14 @@ export async function issueEmailToken(db: Db, user: User, purpose: EmailPurpose)
     purpose,
     tokenHash: sha256(token),
     email: user.email.toLowerCase(),
+    guestIdentity: guestIdentity ?? null,
     expiresAt: new Date(Date.now() + TTL_MS[purpose]),
   });
   return token;
 }
 
 /** Use up a token: returns the user id and email it was issued for, or null if it is invalid, used or expired. */
-export async function consumeEmailToken(db: Db, token: string, purpose: EmailPurpose): Promise<{ userId: string; email: string } | null> {
+export async function consumeEmailToken(db: Db, token: string, purpose: EmailPurpose): Promise<{ userId: string; email: string; guestIdentity: string | null } | null> {
   if (!/^[A-Za-z0-9_-]{20,100}$/.test(token)) return null;
   const [row] = await db
     .update(emailTokens)
@@ -42,7 +44,7 @@ export async function consumeEmailToken(db: Db, token: string, purpose: EmailPur
         gt(emailTokens.expiresAt, new Date()),
       ),
     )
-    .returning({ userId: emailTokens.userId, email: emailTokens.email });
+    .returning({ userId: emailTokens.userId, email: emailTokens.email, guestIdentity: emailTokens.guestIdentity });
   return row ?? null;
 }
 
@@ -63,5 +65,22 @@ export async function sendPasswordResetEmail(db: Db, mailer: Mailer, appUrl: str
     subject: 'Reset your Mingle password',
     text: `Hi ${user.name},\n\nSomeone (hopefully you) asked to reset your Mingle password. The link below works once, for the next hour.\n\nIf you didn't ask for this, you can ignore this email: your password stays the same.`,
     action: { label: 'Choose a new password', url: `${appUrl}/reset-password?token=${token}` },
+  });
+}
+
+/**
+ * A one-click sign-in link. With a guest identity it also saves that guest's
+ * Passport: the cards they collected move to the account when the link is used.
+ */
+export async function sendSignInEmail(db: Db, mailer: Mailer, appUrl: string, user: User, guestIdentity?: string) {
+  const token = await issueEmailToken(db, user, 'login', guestIdentity);
+  const text = guestIdentity
+    ? `Hi ${user.name},\n\nHere's the link to save your Mingle Passport. It keeps your avatar and the business cards people gave you, so they're there at your next event, on any computer.\n\nThe link works once, for the next hour. If you didn't ask for this, you can ignore this email.`
+    : `Hi ${user.name},\n\nHere's your link to sign in to Mingle. It works once, for the next hour.\n\nIf you didn't ask for this, you can ignore this email.`;
+  await mailer.send({
+    to: user.email,
+    subject: guestIdentity ? 'Save your Mingle Passport' : 'Your Mingle sign-in link',
+    text,
+    action: { label: guestIdentity ? 'Save my Passport' : 'Sign in to Mingle', url: `${appUrl}/welcome?token=${token}` },
   });
 }

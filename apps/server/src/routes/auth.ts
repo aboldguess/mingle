@@ -42,14 +42,26 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
 
   app.post('/signup', authRateLimit, async (req, reply) => {
     const body = signupBody.parse(req.body);
-    const existing = await db
-      .select({ id: users.id })
+    const [existing] = await db
+      .select()
       .from(users)
       .where(sql`lower(${users.email}) = ${body.email}`)
       .limit(1);
-    if (existing.length) throw conflict('An account with that email already exists', 'email_taken');
     checkName(body.name);
     if (body.orgName) checkName(body.orgName);
+    // A guest who saved their Passport but never used the emailed link has a
+    // password-free, unconfirmed account. Signing up properly takes it over, so
+    // nobody can squat an address by typing it into "save my Passport".
+    if (existing && !existing.passwordHash && !existing.emailVerifiedAt && !existing.disabledAt) {
+      const [user] = await db.update(users).set({ name: body.name, passwordHash: await hashPassword(body.password) }).where(eq(users.id, existing.id)).returning();
+      const [m] = await db.select({ orgId: memberships.orgId }).from(memberships).where(eq(memberships.userId, existing.id)).orderBy(memberships.createdAt).limit(1);
+      const orgId = m?.orgId ?? (await createOrganization(db, { name: body.orgName ?? `${body.name}'s team`, ownerId: existing.id })).id;
+      await createSession(db, reply, req, existing.id, secureCookies);
+      await audit(db, req, { orgId, actorId: existing.id, action: 'user.signup', metadata: { claimed: true } });
+      await sendQuietly('verification', () => sendVerificationEmail(db, mailer, config.APP_URL, user!));
+      return reply.code(201).send({ user: publicUser(user!), orgId });
+    }
+    if (existing) throw conflict('An account with that email already exists', 'email_taken');
 
     const passwordHash = await hashPassword(body.password);
     const { user, org } = await db.transaction(async (tx) => {
