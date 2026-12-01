@@ -2,7 +2,9 @@ import { DisconnectReason, Room, RoomEvent, VideoPresets } from 'livekit-client'
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, formatWhen, type JoinResult } from '../api';
-import { savedAvatarColor, savedProfile, type ProfileInput } from '../components/AvatarColorPicker';
+import type { ProfileInput } from '../components/AvatarColorPicker';
+import { SavePassport } from '../components/SavePassport';
+import { usePassport } from '../passport';
 import { type JoinChoices as LocalUserChoices, PreJoinStudio } from '../components/PreJoinStudio';
 import { Logo } from '../components/Logo';
 import { useSession } from '../session';
@@ -16,6 +18,7 @@ interface MeetingInfo {
   hostName: string | null;
   scheduledStart: string | null;
   status: string;
+  coverUrl?: string | null;
   guestsAllowed: boolean;
   waitingRoom: boolean;
   isHost: boolean;
@@ -28,7 +31,7 @@ type Phase =
   | { kind: 'waiting'; requestId: string; choices: LocalUserChoices }
   | { kind: 'denied' }
   | { kind: 'room'; join: JoinResult; choices: LocalUserChoices }
-  | { kind: 'left'; reason: string };
+  | { kind: 'left'; reason: string; name?: string };
 
 export function MeetingPage() {
   const { code = '' } = useParams();
@@ -36,8 +39,7 @@ export function MeetingPage() {
   const [info, setInfo] = useState<MeetingInfo | null>(null);
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [joinError, setJoinError] = useState<string | null>(null);
-  const [color, setColor] = useState(savedAvatarColor);
-  const [profile, setProfile] = useState(savedProfile);
+  const { color, setColor, profile, setProfile } = usePassport();
 
   useEffect(() => {
     if (sessionLoading) return;
@@ -84,7 +86,7 @@ export function MeetingPage() {
   }, [phase, code]);
 
   if (phase.kind === 'room' && info) {
-    return <LiveVenue info={info} join={phase.join} choices={phase.choices} color={color} profile={profile} onLeave={(reason) => setPhase({ kind: 'left', reason })} />;
+    return <LiveVenue info={info} join={phase.join} choices={phase.choices} color={color} profile={profile} onLeave={(reason) => setPhase({ kind: 'left', reason, name: phase.choices.username })} />;
   }
 
   return (
@@ -133,8 +135,10 @@ export function MeetingPage() {
             <div className="notice">{phase.reason}</div>
             <div className="row">
               <button className="btn btn-primary" onClick={() => setPhase({ kind: 'prejoin' })}>Rejoin</button>
+              {me && <Link className="btn" to="/connections">People you met</Link>}
               <Link className="btn" to={me ? '/app' : '/'}>Back to {me ? 'dashboard' : 'home'}</Link>
             </div>
+            {!me && <SavePassport defaultName={phase.name} />}
           </>
         )}
       </div>

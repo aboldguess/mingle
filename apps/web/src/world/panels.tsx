@@ -6,6 +6,8 @@ import type { Branding, PodId } from './venue';
 import { BOARD_H, BOARD_W } from './venue';
 import { PEN_COLORS, paintStroke, type Stroke } from './whiteboard';
 
+const ROLE_LABEL = { organiser: 'organiser', cohost: 'co-host', speaker: 'speaker', sponsor: 'sponsor', attendee: '' } as const;
+
 export interface PersonRow {
   id: string;
   name: string;
@@ -20,6 +22,29 @@ export interface PersonRow {
   where?: string;
   /** Allowed past the stage rope. */
   presenter?: boolean;
+  /** This viewer blocked them. */
+  blocked?: boolean;
+  /** Event role, shown as a badge (attendees get none). */
+  role?: 'organiser' | 'cohost' | 'speaker' | 'sponsor' | 'attendee';
+}
+
+export const REPORT_REASONS = [
+  { id: 'harassment', label: 'Harassment or bullying' },
+  { id: 'hate', label: 'Hateful words or symbols' },
+  { id: 'sexual', label: 'Sexual or explicit content' },
+  { id: 'spam', label: 'Spam or selling' },
+  { id: 'impersonation', label: 'Pretending to be someone else' },
+  { id: 'other', label: 'Something else' },
+] as const;
+
+interface Report {
+  id: string;
+  reportedIdentity: string;
+  reportedName: string;
+  reason: string;
+  details: string | null;
+  status: string;
+  createdAt: string;
 }
 
 /**
@@ -47,6 +72,10 @@ export function PeoplePanel(props: {
   onPresenter?: (id: string, on: boolean) => void;
   hushed?: boolean;
   onHush?: (on: boolean) => void;
+  /** Hide and silence someone for this viewer. */
+  onBlock?: (id: string, on: boolean) => void;
+  /** Report someone to the host and the server operator. */
+  onReport?: (id: string, name: string, reason: string, details: string) => Promise<void>;
   onClose: () => void;
 }) {
   const { people, isHost, code, matches = [], groups } = props;
@@ -55,7 +84,26 @@ export function PeoplePanel(props: {
   const [pending, setPending] = useState<Array<{ id: string; displayName: string }>>([]);
   const [error, setError] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const [openRow, setOpenRow] = useState<string | null>(null);
+  const [reporting, setReporting] = useState<{ id: string; reason: string; details: string; sent?: boolean } | null>(null);
+  const [reports, setReports] = useState<Report[]>([]);
   const live = Boolean(code);
+
+  const loadReports = useCallback(async () => {
+    if (!isHost || !code) return;
+    try {
+      setReports((await api<{ reports: Report[] }>(`/meetings/${code}/reports`)).reports);
+    } catch {
+      /* transient */
+    }
+  }, [code, isHost]);
+  useEffect(() => {
+    void loadReports();
+    if (!isHost || !code) return;
+    const t = setInterval(loadReports, 10000);
+    return () => clearInterval(t);
+  }, [loadReports, isHost, code]);
+  const openReports = reports.filter((r) => r.status === 'open');
 
   const loadPending = useCallback(async () => {
     if (!isHost || !code) return;
@@ -176,6 +224,28 @@ export function PeoplePanel(props: {
         </div>
       )}
 
+      {isHost && live && openReports.length > 0 && (
+        <div className="report-note">
+          <div className="small" style={{ fontWeight: 600 }}>⚠️ Reports ({openReports.length})</div>
+          {openReports.slice(0, 5).map((r) => (
+            <div key={r.id} className="small" style={{ marginTop: 4 }}>
+              <strong>{r.reportedName}</strong>: {REPORT_REASONS.find((x) => x.id === r.reason)?.label ?? r.reason}
+              {r.details && <span className="muted person-sub">“{r.details}”</span>}
+              <span className="row" style={{ gap: '0.3rem', marginTop: 2 }}>
+                <button className="btn btn-sm" onClick={() => props.onGoTo(r.reportedIdentity)}>Go</button>
+                <button
+                  className="btn btn-sm"
+                  onClick={() => confirm(`Ban ${r.reportedName} from this event? They are removed now and can't rejoin.`) && act(`/meetings/${code}/participants/${encodeURIComponent(r.reportedIdentity)}/ban`, { name: r.reportedName }).then(() => act(`/meetings/${code}/reports/${r.id}/resolve`)).then(loadReports)}
+                >
+                  Ban
+                </button>
+                <button className="btn btn-sm" onClick={() => act(`/meetings/${code}/reports/${r.id}/resolve`).then(loadReports)}>Dismiss</button>
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+
       {isHost && live && pending.length > 0 && (
         <>
           <h3>At the door ({pending.length})</h3>
@@ -202,6 +272,7 @@ export function PeoplePanel(props: {
               {p.you && ' (you)'}
               {p.hand && ' ✋'}
               {p.mic && ' 🎤'}
+              {p.role && p.role !== 'attendee' && <span className={`badge-role role-${p.role}`}>{ROLE_LABEL[p.role]}</span>}
               {p.presenter && <span className="badge-presenter">presenter</span>}
               {p.bot && <span className="muted"> · bot</span>}
               {p.muted && <span className="muted"> · muted</span>}
@@ -231,7 +302,53 @@ export function PeoplePanel(props: {
             {isHost && live && !p.you && !p.bot && (
               <button className="btn btn-sm" onClick={() => confirm(`Remove ${p.name}?`) && act(`/meetings/${code}/participants/${encodeURIComponent(p.id)}/remove`)}>Remove</button>
             )}
+            {!p.you && !p.bot && live && (
+              <button className="btn btn-sm" aria-label={`More for ${p.name}`} aria-expanded={openRow === p.id} onClick={() => setOpenRow(openRow === p.id ? null : p.id)}>⋯</button>
+            )}
           </span>
+          {openRow === p.id && (
+            <div className="person-more">
+              <div className="row" style={{ gap: '0.3rem' }}>
+                <button className="btn btn-sm" title="Hide them and mute them, just for you. They aren't told." onClick={() => props.onBlock?.(p.id, !p.blocked)}>
+                  {p.blocked ? 'Unblock' : 'Block'}
+                </button>
+                <button className="btn btn-sm" onClick={() => setReporting({ id: p.id, reason: 'harassment', details: '' })}>Report…</button>
+                {isHost && (
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => confirm(`Ban ${p.name} from this event? They are removed now and can't rejoin.`) && act(`/meetings/${code}/participants/${encodeURIComponent(p.id)}/ban`, { name: p.name })}
+                  >
+                    Ban
+                  </button>
+                )}
+              </div>
+              {reporting?.id === p.id &&
+                (reporting.sent ? (
+                  <div className="small">Thanks. The host and the people who run this server have been told. You can also block {p.name}.</div>
+                ) : (
+                  <form
+                    className="stack"
+                    style={{ gap: '0.3rem' }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      setError(null);
+                      props
+                        .onReport?.(p.id, p.name, reporting.reason, reporting.details)
+                        .then(() => setReporting({ ...reporting, sent: true }))
+                        .catch((err: Error) => setError(err.message));
+                    }}
+                  >
+                    <select value={reporting.reason} onChange={(e) => setReporting({ ...reporting, reason: e.target.value })} aria-label="What happened">
+                      {REPORT_REASONS.map((r) => (
+                        <option key={r.id} value={r.id}>{r.label}</option>
+                      ))}
+                    </select>
+                    <textarea rows={2} maxLength={2000} placeholder="What happened? (optional)" value={reporting.details} onChange={(e) => setReporting({ ...reporting, details: e.target.value })} />
+                    <button className="btn btn-sm btn-primary">Send report</button>
+                  </form>
+                ))}
+            </div>
+          )}
         </div>
       ))}
     </aside>

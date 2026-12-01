@@ -1,16 +1,29 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { admissionRequests, meetings, memberships, organizations, users, type Meeting, type Organization, type User } from '../db/schema.js';
+import { admissionRequests, meetingBans, meetings, memberships, organizations, users, type Meeting, type Organization, type User } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { requireOrgRole, requireUser, roleAtLeast } from '../lib/auth.js';
 import { newMeetingCode } from '../lib/crypto.js';
 import { badRequest, forbidden, HttpError, notFound, paymentRequired, unauthorized } from '../lib/errors.js';
+import { hasBlockedWord, maskText } from '../lib/filter.js';
 import { effectivePlan, PLANS } from '../plans.js';
 import { convertDeckToPdf, MAX_DECK_BYTES, PPTX_TYPE } from '../services/convert.js';
 import { roomNameFor, type MediaService } from '../services/livekit.js';
+
+/** Optional so a PATCH that leaves a list out keeps it. */
+const emailList = z.array(z.string().trim().toLowerCase().email()).max(50).optional();
+
+function validTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat('en-GB', { timeZone: tz });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 const meetingInput = z.object({
   title: z.string().trim().min(1).max(200),
@@ -20,13 +33,54 @@ const meetingInput = z.object({
   allowGuests: z.boolean().default(true),
   waitingRoom: z.boolean().default(false),
   muteOnEntry: z.boolean().default(false),
-  /** Pre-agreed presenters' emails. Optional so a PATCH that leaves it out keeps the list. */
-  presenterEmails: z.array(z.string().trim().toLowerCase().email()).max(50).optional(),
+  /** Speakers' emails: they can go up on stage when it is roped off. */
+  presenterEmails: emailList,
+  cohostEmails: emailList,
+  sponsorEmails: emailList,
+  timeZone: z.string().max(64).refine(validTimeZone, 'unknown time zone').optional(),
+  capacity: z.coerce.number().int().min(1).max(100000).nullable().optional(),
+  registrationOpen: z.boolean().optional(),
+  questions: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
 });
 
 const joinBody = z.object({ displayName: z.string().trim().min(1).max(80).optional() });
 
 const CODE_RE = /^[a-z]{3}-[a-z]{4}-[a-z]{3}$/;
+
+/**
+ * Guests keep the same identity in this browser across joins (a long-lived,
+ * HttpOnly cookie), so a host's ban sticks when they rejoin. The cookie holds a
+ * secret; the public identity is a hash of it, so knowing someone's identity
+ * (everyone in the room sees it) doesn't let you join as them.
+ */
+export const GUEST_COOKIE = 'mingle_guest';
+export function guestIdFromSecret(secret: string): string {
+  return `g_${createHash('sha256').update(secret).digest('hex').slice(0, 16)}`;
+}
+/** This browser's guest identity, if it has one. Never creates one. */
+export function readGuestIdentity(req: FastifyRequest): string | null {
+  const secret = req.cookies[GUEST_COOKIE];
+  return secret && /^[0-9a-f]{32}$/.test(secret) ? guestIdFromSecret(secret) : null;
+}
+function guestIdentity(req: FastifyRequest, reply: FastifyReply, secure: boolean): string {
+  const existing = readGuestIdentity(req);
+  if (existing) return existing;
+  const secret = randomBytes(16).toString('hex');
+  // Path /api so the connections book can find a guest's cards too.
+  reply.setCookie(GUEST_COOKIE, secret, { path: '/api', httpOnly: true, sameSite: 'lax', secure, maxAge: 365 * 24 * 60 * 60 });
+  return guestIdFromSecret(secret);
+}
+
+async function isBanned(db: Db, meetingId: string, identity: string): Promise<boolean> {
+  const rows = await db
+    .select({ identity: meetingBans.identity })
+    .from(meetingBans)
+    .where(and(eq(meetingBans.meetingId, meetingId), eq(meetingBans.identity, identity)))
+    .limit(1);
+  return rows.length > 0;
+}
+
+const BANNED = () => forbidden('The host has removed you from this event');
 
 export function serializeMeeting(m: Meeting, appUrl: string) {
   return {
@@ -43,10 +97,35 @@ export function serializeMeeting(m: Meeting, appUrl: string) {
     waitingRoom: m.waitingRoom,
     muteOnEntry: m.muteOnEntry,
     presenterEmails: m.presenterEmails,
+    cohostEmails: m.cohostEmails,
+    sponsorEmails: m.sponsorEmails,
+    timeZone: m.timeZone,
+    capacity: m.capacity,
+    registrationOpen: m.registrationOpen,
+    questions: m.questions,
+    coverUrl: coverUrl(m),
     startedAt: m.startedAt,
     endedAt: m.endedAt,
     joinUrl: `${appUrl}/m/${m.code}`,
+    eventUrl: `${appUrl}/e/${m.code}`,
   };
+}
+
+export function coverUrl(m: Meeting): string | null {
+  return m.coverVersion > 0 ? `/api/events/${m.code}/cover?v=${m.coverVersion}` : null;
+}
+
+export type EventRole = 'organiser' | 'cohost' | 'speaker' | 'sponsor' | 'attendee';
+
+/** Someone's role at an event, from their account and the organiser's lists. */
+export function eventRole(m: Meeting, user: Pick<User, 'id' | 'email'> | null, isOrgAdmin: boolean): EventRole {
+  if (!user) return 'attendee';
+  const email = user.email.toLowerCase();
+  if (m.hostId === user.id || isOrgAdmin) return 'organiser';
+  if (m.cohostEmails.includes(email)) return 'cohost';
+  if (m.presenterEmails.includes(email)) return 'speaker';
+  if (m.sponsorEmails.includes(email)) return 'sponsor';
+  return 'attendee';
 }
 
 interface MeetingAccess {
@@ -55,9 +134,11 @@ interface MeetingAccess {
   /** Org role of the current user, if they are a member. */
   role: 'owner' | 'admin' | 'member' | null;
   isHost: boolean;
+  /** This person's role at the event. Organisers and co-hosts are hosts. */
+  eventRole: EventRole;
 }
 
-async function loadMeeting(db: Db, code: string, user: User | null): Promise<MeetingAccess> {
+export async function loadMeeting(db: Db, code: string, user: User | null): Promise<MeetingAccess> {
   if (!CODE_RE.test(code)) throw notFound('Meeting not found');
   const [row] = await db
     .select({ meeting: meetings, org: organizations })
@@ -74,11 +155,12 @@ async function loadMeeting(db: Db, code: string, user: User | null): Promise<Mee
       .where(and(eq(memberships.orgId, row.org.id), eq(memberships.userId, user.id)));
     role = m?.role ?? null;
   }
-  const isHost = Boolean(user && (row.meeting.hostId === user.id || (role && roleAtLeast(role, 'admin'))));
-  return { ...row, role, isHost };
+  const er = eventRole(row.meeting, user, Boolean(role && roleAtLeast(role, 'admin')));
+  const isHost = er === 'organiser' || er === 'cohost';
+  return { ...row, role, isHost, eventRole: er };
 }
 
-function requireHost(access: MeetingAccess) {
+export function requireHost(access: MeetingAccess) {
   if (!access.isHost) throw forbidden('Only the host can do that');
 }
 
@@ -92,7 +174,7 @@ export function minutesRemaining(meeting: Meeting, org: Organization, now = new 
 async function issueJoin(
   deps: { db: Db; media: MediaService },
   access: MeetingAccess,
-  who: { identity: string; name: string; isHost: boolean; email?: string | null },
+  who: { identity: string; name: string; isHost: boolean; email?: string | null; role?: EventRole },
 ) {
   const { meeting, org } = access;
   const plan = PLANS[effectivePlan(org)];
@@ -107,13 +189,14 @@ async function issueJoin(
     startedAt = new Date();
     await deps.db.update(meetings).set({ status: 'live', startedAt, endedAt: null }).where(eq(meetings.id, meeting.id));
   }
-  const isPresenter = who.isHost || Boolean(who.email && meeting.presenterEmails.includes(who.email.toLowerCase()));
+  const role = who.role ?? 'attendee';
+  const isPresenter = who.isHost || role === 'speaker' || Boolean(who.email && meeting.presenterEmails.includes(who.email.toLowerCase()));
   const token = await deps.media.createJoinToken({
     roomName,
     identity: who.identity,
     name: who.name,
     isHost: who.isHost,
-    metadata: { meetingCode: meeting.code, isPresenter },
+    metadata: { meetingCode: meeting.code, isPresenter, role },
   });
   const endsAt = new Date(startedAt.getTime() + plan.maxMeetingMinutes * 60000);
   return {
@@ -124,6 +207,7 @@ async function issueJoin(
     identity: who.identity,
     muteOnEntry: meeting.muteOnEntry && !who.isHost,
     isPresenter,
+    role,
     /** The stage starts roped off when the host pre-agreed who presents. */
     stageRestricted: meeting.presenterEmails.length > 0,
     planLimitEndsAt: plan.maxMeetingMinutes < 24 * 60 ? endsAt : null,
@@ -131,7 +215,8 @@ async function issueJoin(
 }
 
 export const meetingRoutes: FastifyPluginAsync = async (app) => {
-  const { db, media, config } = app.deps;
+  const { db, media, config, blockedWords } = app.deps;
+  const secureCookies = config.APP_URL.startsWith('https://');
 
   // ----- Organisation scoped -----
 
@@ -164,6 +249,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     const user = requireUser(req);
     const { org } = await requireOrgRole(db, user, req.params.orgId);
     const body = meetingInput.parse(req.body ?? {});
+    body.title = maskText(body.title, blockedWords);
     let meeting: Meeting | undefined;
     for (let attempt = 0; attempt < 5 && !meeting; attempt++) {
       [meeting] = await db
@@ -192,6 +278,8 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
       status: meeting.status,
       guestsAllowed: meeting.allowGuests && !org.membersOnlyMeetings,
       waitingRoom: meeting.waitingRoom,
+      coverUrl: coverUrl(meeting),
+      eventRole: access.eventRole,
     };
     // Full details (settings, description) only for org members.
     if (access.role) return { ...base, isHost: access.isHost, meeting: serializeMeeting(meeting, config.APP_URL) };
@@ -203,6 +291,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     const access = await loadMeeting(db, req.params.code, user);
     requireHost(access);
     const body = meetingInput.partial().parse(req.body ?? {});
+    if (body.title) body.title = maskText(body.title, blockedWords);
     const [updated] = await db.update(meetings).set(body).where(eq(meetings.id, access.meeting.id)).returning();
     await audit(db, req, { orgId: access.org.id, actorId: user.id, action: 'meeting.updated', target: access.meeting.code });
     return { meeting: serializeMeeting(updated!, config.APP_URL) };
@@ -237,9 +326,13 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
 
       const name = user?.name ?? body.displayName;
       if (!name) throw badRequest('Enter your name to join', 'name_required');
+      if (!user && hasBlockedWord(name, blockedWords)) throw badRequest('Please choose a different name', 'name_not_allowed');
 
-      // Waiting room: anyone outside the organisation waits for the host.
-      if (meeting.waitingRoom && !access.role) {
+      const identity = user ? `u_${user.id}` : guestIdentity(req, reply, secureCookies);
+      if (!access.isHost && (await isBanned(db, meeting.id, identity))) throw BANNED();
+
+      // Waiting room: anyone outside the organisation waits for the host (speakers, co-hosts and sponsors walk in).
+      if (meeting.waitingRoom && !access.role && access.eventRole === 'attendee') {
         const [request] = await db
           .insert(admissionRequests)
           .values({ meetingId: meeting.id, displayName: name, userId: user?.id })
@@ -247,15 +340,14 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(202).send({ status: 'waiting', requestId: request!.id });
       }
 
-      const identity = user ? `u_${user.id}` : `g_${randomBytes(8).toString('hex')}`;
-      const result = await issueJoin({ db, media }, access, { identity, name, isHost: access.isHost, email: user?.email });
+      const result = await issueJoin({ db, media }, access, { identity, name, isHost: access.isHost, email: user?.email, role: access.eventRole });
       await audit(db, req, { orgId: org.id, actorId: user?.id, action: 'meeting.joined', target: meeting.code, metadata: { identity, guest: !user } });
       return result;
     },
   );
 
   // Waiting guests poll this until the host admits or denies them.
-  app.get<{ Params: { code: string; requestId: string } }>('/meetings/:code/admission/:requestId', async (req) => {
+  app.get<{ Params: { code: string; requestId: string } }>('/meetings/:code/admission/:requestId', async (req, reply) => {
     const access = await loadMeeting(db, req.params.code, req.user);
     if (!/^[0-9a-f-]{36}$/i.test(req.params.requestId)) throw notFound();
     const [request] = await db
@@ -273,9 +365,11 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
       .where(and(eq(admissionRequests.id, request.id), eq(admissionRequests.status, 'admitted')))
       .returning();
     if (!claimed.length) throw badRequest('This admission was already used', 'consumed');
-    const identity = request.userId ? `u_${request.userId}` : `g_${randomBytes(8).toString('hex')}`;
-    const [waiting] = request.userId ? await db.select({ email: users.email }).from(users).where(eq(users.id, request.userId)) : [];
-    return issueJoin({ db, media }, access, { identity, name: request.displayName, isHost: false, email: waiting?.email });
+    const identity = request.userId ? `u_${request.userId}` : guestIdentity(req, reply, secureCookies);
+    if (await isBanned(db, access.meeting.id, identity)) throw BANNED();
+    const [waiting] = request.userId ? await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.id, request.userId)) : [];
+    const role = waiting ? eventRole(access.meeting, waiting, false) : 'attendee';
+    return issueJoin({ db, media }, access, { identity, name: request.displayName, isHost: role === 'cohost', email: waiting?.email, role });
   });
 
   app.get<{ Params: { code: string } }>('/meetings/:code/admissions', async (req) => {

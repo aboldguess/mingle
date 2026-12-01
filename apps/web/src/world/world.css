@@ -154,6 +154,10 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .host-tools label.toggle { display: flex; flex-direction: row; text-align: left; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; font-weight: 500; margin: 0; }
 .host-tools label.toggle input { width: auto; flex: 0 0 auto; margin: 0; }
 .badge-presenter { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; background: #8e2a35; color: #fff; vertical-align: middle; }
+.badge-role { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; vertical-align: middle; color: #fff; background: #4b5563; }
+.badge-role.role-organiser, .badge-role.role-cohost { background: #3b6ef6; }
+.badge-role.role-speaker { background: #7d5ba6; }
+.badge-role.role-sponsor { background: #b7791f; }
 .btn-on { border-color: #4f9d69; background: rgba(79, 157, 105, 0.15); }
 
 .selfview-zoom { width: 100%; height: 100%; }
@@ -183,3 +187,7 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .studio-tabs { display: flex; gap: 0.25rem; border-bottom: 1px solid var(--border); }
 .studio-tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0.4rem 0.6rem; font: inherit; font-weight: 600; color: var(--muted); cursor: pointer; }
 .studio-tabs button.on { color: var(--text); border-bottom-color: var(--text); }
+.host-panel .person { flex-wrap: wrap; }
+.person-more { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px 14px; }
+.person-more select, .person-more textarea { width: 100%; font: inherit; font-size: 0.8rem; }
+.report-note { margin: 8px 0 2px; padding: 6px 8px; border-radius: 8px; background: rgba(214,92,92,0.14); border: 1px solid rgba(214,92,92,0.4); }

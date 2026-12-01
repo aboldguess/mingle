@@ -12,6 +12,26 @@ import { type Card, type ChatLine, WorldSession } from './session';
 import { convertDeck, DECK_ACCEPT, isPowerPoint, SlideDeck } from './slides';
 import { type Branding, isPod, type PodId, PODS, type Zone } from './venue';
 import { type Stroke, Whiteboards } from './whiteboard';
+import { getSite, reportClientError } from '../site';
+import { checkSupport } from './support';
+
+/** People you blocked at an event stay blocked if you reload or rejoin it (this browser only). */
+const blockedKey = (code?: string) => `mingle.blocked.${code ?? 'solo'}`;
+function loadBlocked(code?: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(blockedKey(code)) ?? '[]');
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 200) : [];
+  } catch {
+    return [];
+  }
+}
+function saveBlocked(code: string | undefined, ids: Iterable<string>) {
+  try {
+    localStorage.setItem(blockedKey(code), JSON.stringify([...ids]));
+  } catch {
+    /* storage unavailable: block still applies for this visit */
+  }
+}
 
 export interface WorldViewProps {
   mode: 'solo' | 'live';
@@ -74,7 +94,37 @@ function saveJson(key: string, value: unknown) {
  * The playable venue: a full-screen 3D view plus a HUD with your face cam,
  * familiar meeting controls, chat, minimap, people, cards and the front-row view.
  */
+/** Checks the browser can run the venue before building it. */
 export function WorldView(props: WorldViewProps) {
+  const [support] = useState(() => checkSupport());
+  useEffect(() => {
+    if (!support.ok) reportClientError('unsupported', new Error(`Unsupported browser: ${support.missing.join('; ')}`));
+  }, [support]);
+  if (!support.ok) return <Unsupported missing={support.missing} onLeave={props.onLeave} />;
+  return <Venue {...props} />;
+}
+
+function Unsupported({ missing, onLeave }: { missing: string[]; onLeave: () => void }) {
+  return (
+    <div className="auth-wrap">
+      <div className="card auth-card stack">
+        <h1>This browser can’t open the venue</h1>
+        <ul>
+          {missing.map((m) => (
+            <li key={m}>{m}</li>
+          ))}
+        </ul>
+        <p className="muted small">
+          Mingle works in the latest Chrome, Edge, Firefox and Safari on a laptop or desktop. If you’re using one of those, check that hardware acceleration is on
+          (Chrome and Edge: Settings › System) and that a work policy isn’t blocking WebGL.
+        </p>
+        <button className="btn btn-primary" onClick={onLeave}>Go back</button>
+      </div>
+    </div>
+  );
+}
+
+function Venue(props: WorldViewProps) {
   const { mode, room } = props;
   const isHost = mode === 'solo' || Boolean(props.isHost);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -189,6 +239,7 @@ export function WorldView(props: WorldViewProps) {
       name: props.name,
       color: props.color,
     });
+    world.renderer.domElement.addEventListener('webglcontextlost', () => reportClientError('webgl', new Error('WebGL context lost')));
     worldRef.current = world;
     world.localAvatar.setTagline(props.profile?.tag ?? '');
     world.localAvatar.setGoal(props.profile?.goal ?? '');
@@ -226,6 +277,8 @@ export function WorldView(props: WorldViewProps) {
       sessionRef.current = session;
       (window as unknown as { __mingleSession?: WorldSession }).__mingleSession = session;
       session.setProfile(props.profile ?? {});
+      void getSite().then((site) => (session.blockedWords = new Set(site.blockedWords)));
+      for (const id of loadBlocked(props.code)) session.setBlocked(id, true);
       session.events = {
         onChat: pushChat,
         onRosterChange: rerender,
@@ -557,7 +610,16 @@ export function WorldView(props: WorldViewProps) {
     world.localAvatar.emote('🪪');
     if (sessionRef.current) {
       sessionRef.current.giveCard(id);
-      toast(`You gave ${sessionRef.current.nameOf(id)} your card.`);
+      toast(`You gave ${sessionRef.current.nameOf(id)} your card. It goes in their connections book.`);
+      // The server keeps it for them, so it is still there after the event, on any computer.
+      if (props.code && props.joinToken) {
+        const p = props.profile;
+        void fetch(`/api/meetings/${props.code}/cards`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-mingle-token': props.joinToken },
+          body: JSON.stringify({ to: id, card: { name: props.name, tag: p?.tag ?? '', goal: p?.goal ?? '', contact: p?.contact ?? '', pronouns: p?.pronouns ?? '', color: props.color, look: p?.look ?? null } }),
+        }).catch(() => {});
+      }
     } else {
       const card = botsRef.current?.cardOf(id);
       if (!card) return;
@@ -565,6 +627,25 @@ export function WorldView(props: WorldViewProps) {
       world.getAvatar(id)?.emote('🪪');
       toast(`You swapped cards with ${card.name}. See them under Cards.`);
     }
+  };
+
+  const blockPerson = (id: string, on: boolean) => {
+    const session = sessionRef.current;
+    if (!session) return;
+    session.setBlocked(id, on);
+    saveBlocked(props.code, session.blocked);
+    toast(on ? `Blocked ${session.nameOf(id)}: you won't see or hear them. Report them if the host should know.` : `Unblocked ${session.nameOf(id)}`);
+  };
+
+  const reportPerson = async (id: string, name: string, reason: string, details: string) => {
+    if (!props.code) return;
+    const res = await fetch(`/api/meetings/${props.code}/reports`, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', ...(props.joinToken ? { 'x-mingle-token': props.joinToken } : {}) },
+      body: JSON.stringify({ identity: id, name, reason, details: details.trim() || undefined }),
+    });
+    if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? 'Could not send the report');
   };
 
   const goTo = (id: string) => {
@@ -886,6 +967,7 @@ export function WorldView(props: WorldViewProps) {
             muted: !room.localParticipant.isMicrophoneEnabled,
             where: ZONE_LABEL[zone],
             presenter: session.stageLocked && session.canPresent(room.localParticipant.identity),
+            role: session.roleOf(room.localParticipant.identity),
           },
           ...[...room.remoteParticipants.values()].map((p) => ({
             id: p.identity,
@@ -898,6 +980,8 @@ export function WorldView(props: WorldViewProps) {
             muted: !p.isMicrophoneEnabled,
             where: whereOf(p.identity),
             presenter: session.stageLocked && session.canPresent(p.identity),
+            blocked: session.blocked.has(p.identity),
+            role: session.roleOf(p.identity),
           })),
         ]
       : [
@@ -1143,6 +1227,8 @@ export function WorldView(props: WorldViewProps) {
           onPresenter={setPresenter}
           hushed={hushed}
           onHush={(on) => void setHush(on)}
+          onBlock={blockPerson}
+          onReport={reportPerson}
           onClose={() => setPanel(null)}
         />
       )}

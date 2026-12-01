@@ -37,6 +37,7 @@ colleagues with (harmless) confetti.
 - **Discussion groups.** Split the room across tables in one click, drop in on any table, end groups when done; everyone stays in the one call.
 - **Call everyone in** to the auditorium, or send an announcement banner.
 - **Branding.** Put the event's name and a sponsor on the venue signage.
+- **Keep it safe.** Anyone can block or report someone from the People list; hosts see reports and can ban; a word filter covers chat, captions and name tags.
 - **Door queue, mute and remove**, plus accounts, teams, scheduled events with invite links and calendar files, guests without accounts, and Free/Pro/Business plans through Stripe.
 
 **Just for fun**

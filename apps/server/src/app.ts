@@ -17,7 +17,13 @@ import { billingRoutes } from './routes/billing.js';
 import { meetingRoutes } from './routes/meetings.js';
 import { orgRoutes } from './routes/orgs.js';
 import { webhookRoutes } from './routes/webhooks.js';
+import { siteRoutes } from './routes/site.js';
+import { passportRoutes } from './routes/passport.js';
+import { eventRoutes } from './routes/events.js';
+import { safetyRoutes } from './routes/safety.js';
+import type { Alerter } from './services/alerts.js';
 import type { MediaService } from './services/livekit.js';
+import type { Mailer } from './services/mailer.js';
 
 declare module 'fastify' {
   interface FastifyRequest {
@@ -33,6 +39,10 @@ export interface AppDeps {
   db: Db;
   media: MediaService;
   stripe: Stripe | null;
+  mailer: Mailer;
+  alerts: Alerter;
+  /** Words masked in names, tags, titles and chat (base list plus BLOCKED_WORDS). */
+  blockedWords: string[];
 }
 
 const STATE_CHANGING = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
@@ -96,7 +106,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
       return reply.code(400).send({ error: { code: 'invalid_input', message } });
     }
     const status = (err as { statusCode?: number }).statusCode ?? 500;
-    if (status >= 500) req.log.error({ err }, 'unhandled error');
+    if (status >= 500) {
+      req.log.error({ err }, 'unhandled error');
+      deps.alerts.notify(`server:${(err as Error).message}`, 'Server error', `${req.method} ${req.routeOptions.url ?? req.url}: ${(err as Error).message}`);
+    }
     return reply.code(status).send({
       error: { code: status === 429 ? 'rate_limited' : 'error', message: status >= 500 ? 'Something went wrong' : (err as Error).message },
     });
@@ -117,6 +130,10 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(meetingRoutes, { prefix: '/api' });
   await app.register(billingRoutes, { prefix: '/api' });
   await app.register(webhookRoutes, { prefix: '/api/webhooks' });
+  await app.register(siteRoutes, { prefix: '/api' });
+  await app.register(safetyRoutes, { prefix: '/api' });
+  await app.register(passportRoutes, { prefix: '/api' });
+  await app.register(eventRoutes, { prefix: '/api' });
 
   // Serve the built SPA from the same origin in production.
   if (config.WEB_DIST_DIR && fs.existsSync(config.WEB_DIST_DIR)) {

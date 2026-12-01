@@ -10,6 +10,9 @@ const optional = z
   .optional()
   .transform((v) => (v && v.trim() !== '' ? v : undefined));
 
+/** A string setting where an empty value (e.g. `OPERATOR_NAME=` in .env) means "use the default". */
+const withDefault = (def: string) => z.preprocess((v) => (typeof v === 'string' && v.trim() === '' ? undefined : v), z.string().default(def));
+
 const envSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   PORT: z.coerce.number().int().positive().default(3000),
@@ -42,6 +45,29 @@ const envSchema = z.object({
   STRIPE_WEBHOOK_SECRET: optional,
   STRIPE_PRICE_PRO: optional,
   STRIPE_PRICE_BUSINESS: optional,
+
+  /**
+   * Outgoing email. With SMTP_URL set (smtp://user:pass@host:587 or smtps://…:465) mail goes
+   * through that server, for example your email provider's SMTP. Without it, emails are written
+   * to the server log instead, which is handy while testing on your own machine.
+   */
+  SMTP_URL: optional,
+  MAIL_FROM: withDefault('Mingle <no-reply@localhost>'),
+
+  /** Who runs this Mingle, shown on the legal pages and in emails. */
+  OPERATOR_NAME: withDefault('The operator of this Mingle server'),
+  /** Where people send privacy, safety and abuse reports. Reports are also emailed here. */
+  CONTACT_EMAIL: optional,
+
+  /**
+   * Optional webhook that gets a short message when something breaks: server errors, browser
+   * crashes and safety reports. Works with ntfy (https://ntfy.sh/<topic>), Slack and Discord
+   * incoming webhooks, or anything that accepts a JSON POST.
+   */
+  ALERT_WEBHOOK_URL: optional,
+
+  /** Extra words for the name, tag and chat filter, comma separated. */
+  BLOCKED_WORDS: optional,
 
   /** Comma separated emails that get platform super-admin access. */
   PLATFORM_ADMIN_EMAILS: z

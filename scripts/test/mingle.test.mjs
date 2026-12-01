@@ -131,3 +131,36 @@ test('service definitions carry the chosen flags', () => {
   assert.match(systemdUnit({ node: '/usr/bin/node', args, user: 'pi', pathEnv: '/usr/bin' }), /User=pi[\s\S]*ExecStart=\/usr\/bin\/node .*mingle\.mjs up --wait-docker 600 --lan/);
   assert.match(windowsStartupScript({ node: 'C:\\Program Files\\nodejs\\node.exe', args, logFile: 'C:\\m.log' }), /"C:\\Program Files\\nodejs\\node.exe" ".*mingle\.mjs" up/);
 });
+
+test('backups: names sort by time and pruning keeps the newest', async () => {
+  const { backupName, backupsToPrune } = await import('../lib/ops.mjs');
+  assert.equal(backupName(new Date(2026, 10, 30, 3, 30, 5)), 'mingle-20261130-033005.dump');
+  const names = ['mingle-20261128-033000.dump', 'notes.txt', 'mingle-20261130-033000.dump', 'mingle-20261129-033000.dump'];
+  assert.deepEqual(backupsToPrune(names, 2), ['mingle-20261128-033000.dump']);
+  assert.deepEqual(backupsToPrune(names, 5), []);
+});
+
+test('backup schedule: time parsing and the launchd/systemd definitions', async () => {
+  const { parseTime, backupPlist, systemdBackupUnits } = await import('../lib/ops.mjs');
+  assert.deepEqual(parseTime('03:30'), { hour: 3, minute: 30 });
+  assert.deepEqual(parseTime('23:05'), { hour: 23, minute: 5 });
+  assert.throws(() => parseTime('25:00'));
+  const plist = backupPlist({ node: '/opt/homebrew/bin/node', hour: 3, minute: 30, logFile: '/tmp/b.log' });
+  assert.match(plist, /<key>Hour<\/key><integer>3<\/integer><key>Minute<\/key><integer>30<\/integer>/);
+  assert.match(plist, /<string>backup<\/string>/);
+  const units = systemdBackupUnits({ node: '/usr/bin/node', user: 'pi', hour: 3, minute: 30 });
+  assert.match(units.timer, /OnCalendar=\*-\*-\* 03:30:00/);
+  assert.match(units.service, /User=pi/);
+});
+
+test('email: SMTP URLs escape credentials and pick TLS by port', async () => {
+  const { smtpUrl } = await import('../lib/ops.mjs');
+  assert.equal(smtpUrl({ host: 'smtp.gmail.com', port: 465, user: 'me@gmail.com', pass: 'ab cd/ef' }), 'smtps://me%40gmail.com:ab%20cd%2Fef@smtp.gmail.com:465');
+  assert.equal(smtpUrl({ host: 'smtp.mail.me.com', port: 587, user: 'me@icloud.com', pass: 'x' }), 'smtp://me%40icloud.com:x@smtp.mail.me.com:587');
+});
+
+test('alerts: same body shapes as the server', async () => {
+  const { alertRequest } = await import('../lib/ops.mjs');
+  assert.equal(alertRequest('https://ntfy.sh/t', 'T', 'hello').body, 'hello');
+  assert.deepEqual(JSON.parse(alertRequest('https://hooks.slack.com/x', 'T', 'hi').body), { text: '*Mingle*: hi' });
+});

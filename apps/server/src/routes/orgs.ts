@@ -152,8 +152,21 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
       })
       .returning();
     await audit(db, req, { orgId: ctx.org.id, actorId: user.id, action: 'invitation.created', target: body.email, metadata: { role: body.role } });
-    // Email delivery is pluggable (see docs/ROADMAP.md); for now admins share the link.
-    return reply.code(201).send({ invitation: { id: invite!.id, email: invite!.email, role: invite!.role }, inviteUrl: `${config.APP_URL}/invite/${token}` });
+    const inviteUrl = `${config.APP_URL}/invite/${token}`;
+    let emailed = false;
+    try {
+      await app.deps.mailer.send({
+        to: body.email,
+        subject: `${user.name} invited you to ${ctx.org.name} on Mingle`,
+        text: `${user.name} invited you to join ${ctx.org.name} on Mingle, where events happen in a 3D venue you walk around in, with your webcam on your avatar's face.\n\nThe invitation works for 7 days.`,
+        action: { label: `Join ${ctx.org.name}`, url: inviteUrl },
+      });
+      emailed = app.deps.mailer.live;
+    } catch (err) {
+      req.log.error({ err }, 'invitation email failed');
+    }
+    // The link is returned too, so admins can share it themselves when email isn't set up.
+    return reply.code(201).send({ invitation: { id: invite!.id, email: invite!.email, role: invite!.role }, inviteUrl, emailed });
   });
 
   app.delete<{ Params: { orgId: string; inviteId: string } }>('/:orgId/invitations/:inviteId', async (req) => {
