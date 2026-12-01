@@ -220,7 +220,7 @@ th { color: var(--muted); font-weight: 500; }
 .met-face.more { background: var(--surface-2); color: var(--muted); }
 
 .event-page { min-height: 100vh; }
-.event-hero { min-height: 360px; background-size: cover; background-position: center; color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 1rem 1.25rem 2rem; position: relative; }
+.event-hero { min-height: 360px; background-size: cover; background-position: center; color: #fff; display: flex; flex-direction: column; justify-content: space-between; padding: 1rem 1.25rem 4rem; position: relative; }
 .event-hero .logo { color: #fff; }
 .event-hero-top { display: flex; justify-content: space-between; align-items: center; max-width: 1080px; width: 100%; margin: 0 auto; }
 .event-hero-body { max-width: 1080px; width: 100%; margin: 0 auto; }

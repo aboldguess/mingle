@@ -88,6 +88,11 @@ docs/           Architecture, deployment, roadmap
 - **Membership**: user ↔ org with role `owner | admin | member`. Every org keeps at least one owner.
 - **Invitation**: emailed (or copied) link with a single-use hashed token, 7 day expiry, bound to the invitee's email.
 - **Meeting**: belongs to an org, has a host and a public code like `kdu-xmpq-wza` (~47 bits of entropy). The LiveKit room is `mingle-<code>`.
+- **Event** (table `meetings`): also has a time zone, capacity, registration questions, a cover (table `event_covers`, bytes in Postgres) and role lists by email: `presenterEmails` (speakers), `cohostEmails`, `sponsorEmails`. Public page at `/e/<code>`.
+- **Registration**: name, email and answers for an event, one per email. Capacity is enforced under a per-event advisory lock.
+- **Passport**: a user's avatar look, colour, name tag, card and pronouns. Guests keep theirs in local storage.
+- **CardExchange**: a card one identity handed another at an event (`POST /api/meetings/<code>/cards`, proved with the join token). The connections book is the cards handed to you; `ConnectionNote` holds your private notes.
+- **Guest identity**: an HttpOnly cookie holds a random secret; the public identity is `g_` + 16 hex of its SHA-256, so seeing someone's identity in a room doesn't let you become them. A "save your Passport" email link (an `email_tokens` row with `guest_identity`) moves a guest's cards to an account when clicked.
 - **AdmissionRequest**: a guest waiting in a meeting's waiting room.
 - **AuditLog**: security and admin events (sign-ins, role changes, invitations, billing, meeting moderation).
 
@@ -97,7 +102,7 @@ docs/           Architecture, deployment, roadmap
 2. The user picks camera/mic in the pre-join screen and calls `POST /api/meetings/<code>/join`.
 3. The API checks: meeting not cancelled; guest policy (meeting `allowGuests`, org `membersOnlyMeetings`); waiting room; plan time limit.
 4. It creates the LiveKit room with the plan's `maxParticipants`, marks the meeting live and returns a short-lived JWT.
-   Hosts (meeting creator, org owners and admins) get `roomAdmin`.
+   Hosts (meeting creator, org owners and admins, and co-hosts) get `roomAdmin`. The token's metadata carries the person's event role (`organiser | cohost | speaker | sponsor | attendee`).
 5. The browser connects straight to LiveKit with the token. Media never passes through the API.
 6. Host actions (mute, remove, end) go through the API, which checks the role and calls LiveKit's server API, then writes an audit entry.
 7. A 30 second sweeper ends meetings that exceed their plan's length, and LiveKit's `room_finished` webhook marks empty meetings as ended.

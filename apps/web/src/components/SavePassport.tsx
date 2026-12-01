@@ -48,7 +48,7 @@ export function SavePassport({ defaultName = '' }: { defaultName?: string }) {
         <div>
           <strong>{n > 0 ? `Keep the ${n === 1 ? 'person' : `${n} people`} you met` : 'Save your Mingle Passport'}</strong>
           <div className="small muted">
-            {n > 0 ? 'Their business cards, plus your avatar, ready for your next event on any computer.' : 'Your avatar and card, ready for your next event on any computer. Cards people hand you are kept too.'}
+            {n > 0 ? `${n === 1 ? 'Their business card' : 'Their business cards'}, plus your avatar, ready for your next event on any computer.` : 'Your avatar and card, ready for your next event on any computer. Cards people hand you are kept too.'}
           </div>
         </div>
       </div>

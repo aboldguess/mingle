@@ -65,9 +65,8 @@ account, organisation, LiveKit and Stripe plumbing.
 
 **What stops us charging real customers today:**
 
-1. **Nothing about a person survives an event.** Profiles, avatar look, tags and collected business
-   cards live in the browser's local storage. Change laptop and it is all gone. There is no
-   "people I met" history, so there is nothing to come back to.
+1. ~~**Nothing about a person survives an event.**~~ Done in chunk 2 (2026-12-01): the Passport and
+   the connections book live on the account, and guests can save theirs by email.
 2. **We cannot show the value.** No event analytics, no product analytics. An organiser cannot see
    how many conversations happened or who met whom, and we cannot see where people drop off.
 3. **Pricing is Zoom-shaped.** Plans charge per host seat and cut free events off at 40 minutes. An
@@ -76,7 +75,8 @@ account, organisation, LiveKit and Stripe plumbing.
 4. ~~**No production basics.**~~ Done in chunk 1 for self-hosting (2026-11-30): email, password
    reset, backups, alerts, report/block/ban, legal pages and a load-test script. A real load test
    on the Mac mini is still to run.
-5. **Events are still "meetings"** in the API, with no registration, agenda, speakers or sponsors.
+5. ~~**Events are still "meetings"**~~ Mostly done in chunk 2: public event pages, registration,
+   speakers, co-hosts and sponsor roles. Agenda and sessions come in chunk 5.
 
 The chunks in section 7 fix these in order of how much they block revenue.
 
@@ -277,24 +277,31 @@ handed straight back), so object storage waits until something needs it, probabl
 **Done when:** a stranger can sign up, reset a password, join an event on Phil's domain, and Phil
 hears about any error, failed backup or safety report before anyone tells him. *Size: L.*
 
-### Chunk 2: Mingle Passport and real events
+### Chunk 2: Mingle Passport and real events (done)
 
-Give people an identity that persists, and give events a proper shape.
+Give people an identity that persists, and give events a proper shape. Delivered on 2026-12-01
+alongside chunk 1 (PR #123), tested end to end by `e2e/passport.smoke.cjs`.
 
-- Server-side **profile**: avatar look, telly, outfit, height and build, "Ask me about", "Here to",
-  contact details, optional photo, pronouns. Migrate the local storage profile on first sign-in.
-- Guests can still join without an account; at the end they are offered "Keep the people you met:
-  save your Passport" (one-click magic-link email).
-- **Connections** stored on the server: business cards swapped, with consent on both sides; private
-  notes.
-- **Events, not meetings**: rename the model, add title, description, cover image, start and end
-  times, time zone, capacity, and a public event page with registration (name, email, a couple of
-  organiser questions).
-- **Roles in an event**: organiser, co-host, speaker, sponsor staff, attendee. Speakers and the
-  presenters list from chunk 0 use this.
-
-**Done when:** a person can attend two events on two computers and see the same avatar and the same
-connections, and an organiser can publish an event page people register on. *Size: L.*
+- **Passport** (`/passport`): avatar colour, telly, casing, height, build, prop, "Ask me about",
+  "Here to", contact and pronouns, stored on the account. The first sign-in moves whatever the
+  browser had up to the account; after that every computer shows the same avatar. Guests keep it in
+  the browser. *Not yet:* an optional photo.
+- **Save your Passport**: guests join without an account as before. When they leave they are shown
+  the faces of everyone who handed them a card and offered "Keep the people you met" with one
+  email field. The emailed link creates a password-free account and moves their cards onto it, only
+  when it is clicked. Anyone can also sign in by emailed link instead of a password.
+- **Connections book** (`/connections`): every card someone handed you, at every event, stored on
+  the server. Handing over a card (E) is the giver's consent; two-way swaps are marked. Private
+  notes, search, "Save to contacts" (vCard), CSV, and Remove.
+- **Events**: time zone, capacity, cover image (stored in Postgres, so the Mac mini needs no file
+  store), registration on/off and up to three organiser questions. A public event page at
+  `/e/<code>` with a countdown, times in the viewer's zone, registration, a confirmation email with
+  a calendar invite, and "Enter the venue" once the doors open. Organisers edit events and see
+  registrations with answers (CSV export) from the dashboard. *Decided:* the database keeps the name
+  `meetings` (renaming it would be churn with no user benefit); everything people see says events.
+- **Roles**: organiser, co-host (the host's controls), speaker (allowed on a roped-off stage),
+  sponsor staff and attendee, by email. Roles ride in the join token and show as badges in the
+  People list. Event staff skip the door queue.
 
 ### Chunk 3: Measure everything that matters
 
@@ -508,6 +515,9 @@ the talk or the conversation.
   with webcam faces, emotes, chat bubbles and a confetti cannon (lobby only); proximity voice with
   stereo panning; stage mic; distance-based video quality; bot-filled demo at `/play`; landing page
   built around "Where Zoom Meets Doom".
+- **Passport and real events (chunk 2)**: Passport on the account, connections book with notes,
+  save-your-Passport and email sign-in links, public event pages with registration, capacity,
+  questions, covers and calendar invites, event roles.
 - **Calmer venue and the Talking Heads ideas**: calmer palette and quiet HUD; front-row view; raise
   hand and pass the mic; teleport; call everyone in; announcements; business cards with vCard/CSV
   export; "Ask me about" and "Here to" tags; matchmaking nudges; soundproof pods with whiteboards;
