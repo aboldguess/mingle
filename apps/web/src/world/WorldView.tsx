@@ -610,7 +610,16 @@ function Venue(props: WorldViewProps) {
     world.localAvatar.emote('🪪');
     if (sessionRef.current) {
       sessionRef.current.giveCard(id);
-      toast(`You gave ${sessionRef.current.nameOf(id)} your card.`);
+      toast(`You gave ${sessionRef.current.nameOf(id)} your card. It goes in their connections book.`);
+      // The server keeps it for them, so it is still there after the event, on any computer.
+      if (props.code && props.joinToken) {
+        const p = props.profile;
+        void fetch(`/api/meetings/${props.code}/cards`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-mingle-token': props.joinToken },
+          body: JSON.stringify({ to: id, card: { name: props.name, tag: p?.tag ?? '', goal: p?.goal ?? '', contact: p?.contact ?? '', pronouns: p?.pronouns ?? '', color: props.color, look: p?.look ?? null } }),
+        }).catch(() => {});
+      }
     } else {
       const card = botsRef.current?.cardOf(id);
       if (!card) return;
@@ -958,6 +967,7 @@ function Venue(props: WorldViewProps) {
             muted: !room.localParticipant.isMicrophoneEnabled,
             where: ZONE_LABEL[zone],
             presenter: session.stageLocked && session.canPresent(room.localParticipant.identity),
+            role: session.roleOf(room.localParticipant.identity),
           },
           ...[...room.remoteParticipants.values()].map((p) => ({
             id: p.identity,
@@ -971,6 +981,7 @@ function Venue(props: WorldViewProps) {
             where: whereOf(p.identity),
             presenter: session.stageLocked && session.canPresent(p.identity),
             blocked: session.blocked.has(p.identity),
+            role: session.roleOf(p.identity),
           })),
         ]
       : [

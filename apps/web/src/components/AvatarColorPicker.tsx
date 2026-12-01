@@ -12,6 +12,23 @@ export function savedAvatarColor(): string {
   return AVATAR_COLORS[Math.floor(Math.random() * AVATAR_COLORS.length)]!;
 }
 
+export function saveColor(c: string) {
+  try {
+    localStorage.setItem(KEY, c);
+  } catch {
+    /* ignore */
+  }
+}
+
+/** True if this browser has a profile saved from before (to move onto an account). */
+export function hasLocalProfile(): boolean {
+  try {
+    return localStorage.getItem(PROFILE_KEY) !== null || localStorage.getItem(KEY) !== null;
+  } catch {
+    return false;
+  }
+}
+
 /** Pick the colour of your avatar's hoodie. */
 export function AvatarColorPicker({ value, onChange }: { value: string; onChange: (c: string) => void }) {
   return (
@@ -29,11 +46,7 @@ export function AvatarColorPicker({ value, onChange }: { value: string; onChange
             style={{ background: c }}
             onClick={() => {
               onChange(c);
-              try {
-                localStorage.setItem(KEY, c);
-              } catch {
-                /* ignore */
-              }
+              saveColor(c);
             }}
           />
         ))}
@@ -49,6 +62,8 @@ export interface ProfileInput {
   contact: string;
   /** "Here to…": what you want out of the event. Drives matchmaking. */
   goal: string;
+  /** Optional, shown on your card. */
+  pronouns: string;
   look: AvatarLook;
 }
 
@@ -56,9 +71,9 @@ export function savedProfile(): ProfileInput {
   try {
     const p = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}');
     const str = (v: unknown) => (typeof v === 'string' ? v : '');
-    return { tag: str(p.tag), contact: str(p.contact), goal: str(p.goal), look: cleanLook(p.look) };
+    return { tag: str(p.tag), contact: str(p.contact), goal: str(p.goal), pronouns: str(p.pronouns), look: cleanLook(p.look) };
   } catch {
-    return { tag: '', contact: '', goal: '', look: DEFAULT_LOOK };
+    return { tag: '', contact: '', goal: '', pronouns: '', look: DEFAULT_LOOK };
   }
 }
 
@@ -74,7 +89,7 @@ function persist(p: ProfileInput) {
 export function ProfileFields({ value, onChange }: { value: ProfileInput; onChange: (p: ProfileInput) => void }) {
   const set = (p: ProfileInput) => {
     onChange(p);
-    persist(p);
+    saveProfile(p);
   };
   return (
     <>
@@ -88,10 +103,16 @@ export function ProfileFields({ value, onChange }: { value: ProfileInput; onChan
           <input value={value.goal} maxLength={60} placeholder="e.g. find a designer, learn about funding" onChange={(e) => set({ ...value, goal: e.target.value })} />
         </label>
       </div>
-      <label>
-        Business card <span className="muted small">(optional)</span>
-        <input value={value.contact} maxLength={120} placeholder="Email or LinkedIn URL" onChange={(e) => set({ ...value, contact: e.target.value })} />
-      </label>
+      <div className="row" style={{ alignItems: 'flex-start' }}>
+        <label style={{ flex: 3, minWidth: 200 }}>
+          Business card <span className="muted small">(optional)</span>
+          <input value={value.contact} maxLength={120} placeholder="Email or LinkedIn URL" onChange={(e) => set({ ...value, contact: e.target.value })} />
+        </label>
+        <label style={{ flex: 1, minWidth: 110 }}>
+          Pronouns <span className="muted small">(optional)</span>
+          <input value={value.pronouns ?? ''} maxLength={30} placeholder="e.g. she/her" onChange={(e) => set({ ...value, pronouns: e.target.value })} />
+        </label>
+      </div>
     </>
   );
 }

@@ -69,6 +69,8 @@ export interface Profile {
 
 export const EMPTY_PROFILE: Profile = { tag: '', contact: '', goal: '', look: DEFAULT_LOOK };
 
+export type EventRole = 'organiser' | 'cohost' | 'speaker' | 'sponsor' | 'attendee';
+
 export interface Card {
   id: string;
   name: string;
@@ -413,6 +415,17 @@ export class WorldSession {
 
   isHost(p: Participant): boolean {
     return this.metaFlag(p, 'isHost');
+  }
+
+  /** Their role at the event, signed into their join token by the server. */
+  roleOf(id: string): EventRole {
+    const p = id === this.room.localParticipant.identity ? this.room.localParticipant : this.room.remoteParticipants.get(id);
+    try {
+      const r = JSON.parse(p?.metadata || '{}').role;
+      return ['organiser', 'cohost', 'speaker', 'sponsor'].includes(r) ? r : 'attendee';
+    } catch {
+      return 'attendee';
+    }
   }
 
   /** Flags the server signed into someone's join token. */

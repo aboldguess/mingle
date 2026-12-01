@@ -6,6 +6,8 @@ import type { Branding, PodId } from './venue';
 import { BOARD_H, BOARD_W } from './venue';
 import { PEN_COLORS, paintStroke, type Stroke } from './whiteboard';
 
+const ROLE_LABEL = { organiser: 'organiser', cohost: 'co-host', speaker: 'speaker', sponsor: 'sponsor', attendee: '' } as const;
+
 export interface PersonRow {
   id: string;
   name: string;
@@ -22,6 +24,8 @@ export interface PersonRow {
   presenter?: boolean;
   /** This viewer blocked them. */
   blocked?: boolean;
+  /** Event role, shown as a badge (attendees get none). */
+  role?: 'organiser' | 'cohost' | 'speaker' | 'sponsor' | 'attendee';
 }
 
 export const REPORT_REASONS = [
@@ -268,6 +272,7 @@ export function PeoplePanel(props: {
               {p.you && ' (you)'}
               {p.hand && ' ✋'}
               {p.mic && ' 🎤'}
+              {p.role && p.role !== 'attendee' && <span className={`badge-role role-${p.role}`}>{ROLE_LABEL[p.role]}</span>}
               {p.presenter && <span className="badge-presenter">presenter</span>}
               {p.bot && <span className="muted"> · bot</span>}
               {p.muted && <span className="muted"> · muted</span>}

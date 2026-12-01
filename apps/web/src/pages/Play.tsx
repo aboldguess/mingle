@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { savedAvatarColor, savedProfile } from '../components/AvatarColorPicker';
+import { usePassport } from '../passport';
 import { Logo } from '../components/Logo';
 import { type JoinChoices, PreJoinStudio } from '../components/PreJoinStudio';
 import { useSession } from '../session';
@@ -10,9 +10,8 @@ import { WorldView } from '../world/WorldView';
 export function PlayPage() {
   const { me } = useSession();
   const navigate = useNavigate();
-  const [color, setColor] = useState(savedAvatarColor);
+  const { color, setColor, profile, setProfile } = usePassport();
   const [choices, setChoices] = useState<JoinChoices | null>(null);
-  const [profile, setProfile] = useState(savedProfile);
 
   if (choices) {
     return (

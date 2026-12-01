@@ -154,6 +154,10 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .host-tools label.toggle { display: flex; flex-direction: row; text-align: left; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; font-weight: 500; margin: 0; }
 .host-tools label.toggle input { width: auto; flex: 0 0 auto; margin: 0; }
 .badge-presenter { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; background: #8e2a35; color: #fff; vertical-align: middle; }
+.badge-role { margin-left: 6px; padding: 0 6px; border-radius: 999px; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; vertical-align: middle; color: #fff; background: #4b5563; }
+.badge-role.role-organiser, .badge-role.role-cohost { background: #3b6ef6; }
+.badge-role.role-speaker { background: #7d5ba6; }
+.badge-role.role-sponsor { background: #b7791f; }
 .btn-on { border-color: #4f9d69; background: rgba(79, 157, 105, 0.15); }
 
 .selfview-zoom { width: 100%; height: 100%; }
