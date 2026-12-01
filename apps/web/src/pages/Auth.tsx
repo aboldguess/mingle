@@ -19,6 +19,21 @@ export function LoginPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const next = safeNext(params.get('next'));
+  const [linkState, setLinkState] = useState<'idle' | 'busy' | 'sent'>('idle');
+
+  /** No password needed: we email a one-click link. */
+  const sendLink = async () => {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return setError('Enter your email first, then ask for a link.');
+    setError(null);
+    setLinkState('busy');
+    try {
+      await api('/auth/magic-link', { body: { email } });
+      setLinkState('sent');
+    } catch (err) {
+      setError((err as Error).message);
+      setLinkState('idle');
+    }
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -42,8 +57,12 @@ export function LoginPage() {
         <h1>Sign in</h1>
         {error && <div className="error" role="alert">{error}</div>}
         <label>Email<input type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} /></label>
-        <label>Password<input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} /></label>
+        <label>Password<input type="password" autoComplete="current-password" required={linkState === 'idle'} value={password} onChange={(e) => setPassword(e.target.value)} /></label>
         <button className="btn btn-primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
+        <button type="button" className="btn" disabled={linkState !== 'idle'} onClick={sendLink}>
+          {linkState === 'sent' ? 'Check your inbox' : linkState === 'busy' ? 'Sending…' : 'Email me a sign-in link instead'}
+        </button>
+        {linkState === 'sent' && <div className="notice small">If there's an account for {email}, a sign-in link is on its way. It works once, for an hour.</div>}
         <p className="small muted"><Link to={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`}>Forgot your password?</Link></p>
         <p className="small muted">New to Mingle? <Link to={`/signup?next=${encodeURIComponent(next)}`}>Create an account</Link></p>
       </form>

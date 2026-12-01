@@ -17,6 +17,10 @@ import { LegalPage } from './pages/Legal';
 import { installErrorReporting } from './site';
 import { SettingsPage } from './pages/Settings';
 import { TeamPage } from './pages/Team';
+import { ConnectionsPage } from './pages/Connections';
+import { EventPage } from './pages/Event';
+import { PassportPage } from './pages/Passport';
+import { WelcomePage } from './pages/Welcome';
 import { SessionProvider } from './session';
 
 // The video room pulls in the media SDK, so load it only when someone opens a meeting.
@@ -41,6 +45,10 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/cookies" element={<LegalPage doc="cookies" />} />
           <Route path="/conduct" element={<LegalPage doc="conduct" />} />
           <Route path="/invite/:token" element={<InvitePage />} />
+          <Route path="/welcome" element={<WelcomePage />} />
+          <Route path="/e/:code" element={<EventPage />} />
+          <Route path="/passport" element={<PassportPage />} />
+          <Route path="/connections" element={<ConnectionsPage />} />
           <Route path="/play" element={<Suspense fallback={<div className="world-loading">Loading…</div>}><PlayPage /></Suspense>} />
           <Route path="/m/:code" element={<Suspense fallback={<div className="world-loading">Loading…</div>}><MeetingPage /></Suspense>} />
           <Route path="/app" element={<RequireAuth><HomeRedirect /></RequireAuth>} />

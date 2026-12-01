@@ -46,7 +46,15 @@ export interface Meeting {
   waitingRoom: boolean;
   muteOnEntry: boolean;
   presenterEmails?: string[];
+  cohostEmails?: string[];
+  sponsorEmails?: string[];
+  timeZone?: string;
+  capacity?: number | null;
+  registrationOpen?: boolean;
+  questions?: string[];
+  coverUrl?: string | null;
   joinUrl: string;
+  eventUrl?: string;
 }
 
 export interface PlanInfo {

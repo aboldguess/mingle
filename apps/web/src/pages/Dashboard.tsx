@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, buildIcs, formatWhen, type Meeting } from '../api';
 import { useOrg } from '../components/AppShell';
+import { RegistrationsModal } from '../components/RegistrationsModal';
 import { ScheduleModal } from '../components/ScheduleModal';
 
 function downloadIcs(m: Meeting) {
@@ -21,6 +22,8 @@ export function DashboardPage() {
   const [scope, setScope] = useState<'upcoming' | 'past'>('upcoming');
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
   const [scheduling, setScheduling] = useState(false);
+  const [editing, setEditing] = useState<Meeting | null>(null);
+  const [regs, setRegs] = useState<Meeting | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -43,7 +46,7 @@ export function DashboardPage() {
   };
 
   const copy = async (m: Meeting) => {
-    await navigator.clipboard.writeText(m.joinUrl);
+    await navigator.clipboard.writeText(m.eventUrl ?? m.joinUrl);
     setCopied(m.id);
     setTimeout(() => setCopied(null), 1500);
   };
@@ -84,6 +87,7 @@ export function DashboardPage() {
             <div className="meeting-item" key={m.id}>
               <div>
                 <div className="row" style={{ gap: '0.5rem' }}>
+                  {m.coverUrl && <img className="meeting-thumb" src={m.coverUrl} alt="" />}
                   <strong>{m.title}</strong>
                   {m.status === 'live' && <span className="badge badge-live">Live</span>}
                   {m.status === 'cancelled' && <span className="badge">Cancelled</span>}
@@ -95,8 +99,11 @@ export function DashboardPage() {
               </div>
               {m.status !== 'cancelled' && (
                 <div className="row">
-                  <button className="btn btn-sm" onClick={() => copy(m)}>{copied === m.id ? 'Copied!' : 'Copy link'}</button>
-                  <button className="btn btn-sm" onClick={() => downloadIcs(m)}>Add to calendar</button>
+                  <a className="btn btn-sm" href={`/e/${m.code}`} target="_blank" rel="noreferrer">Event page</a>
+                  <button className="btn btn-sm" onClick={() => copy(m)} title="Copy the event page link to share">{copied === m.id ? 'Copied!' : 'Copy link'}</button>
+                  <button className="btn btn-sm" onClick={() => setRegs(m)}>Registrations</button>
+                  {scope === 'upcoming' && <button className="btn btn-sm" onClick={() => setEditing(m)}>Edit</button>}
+                  <button className="btn btn-sm" onClick={() => downloadIcs(m)} title="Add to calendar">📅</button>
                   {scope === 'upcoming' && <button className="btn btn-sm btn-danger" onClick={() => cancel(m)}>Cancel</button>}
                   <button className="btn btn-sm btn-primary" onClick={() => navigate(`/m/${m.code}`)}>{m.status === 'live' ? 'Enter venue' : 'Open venue'}</button>
                 </div>
@@ -105,6 +112,18 @@ export function DashboardPage() {
           ))
         )}
       </div>
+      {regs && <RegistrationsModal meeting={regs} onClose={() => setRegs(null)} />}
+      {editing && (
+        <ScheduleModal
+          orgId={orgId}
+          meeting={editing}
+          onClose={() => setEditing(null)}
+          onCreated={async () => {
+            setEditing(null);
+            await load();
+          }}
+        />
+      )}
       {scheduling && (
         <ScheduleModal
           orgId={orgId}

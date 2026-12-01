@@ -66,6 +66,11 @@ export function AppShell() {
           {isAdmin && <NavLink to={`/app/${orgId}/settings`}>Settings</NavLink>}
           {isAdmin && <NavLink to={`/app/${orgId}/audit`}>Audit log</NavLink>}
         </nav>
+        <nav className="nav-you" aria-label="You">
+          <div className="small muted nav-heading">You</div>
+          <NavLink to="/passport">Passport</NavLink>
+          <NavLink to="/connections">People you met</NavLink>
+        </nav>
         <div className="spacer" />
         <div className="small muted" style={{ marginTop: '1rem' }}>
           <div>{me.user.name}</div>
