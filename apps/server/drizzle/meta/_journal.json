@@ -29,6 +29,13 @@
       "when": 1796082169611,
       "tag": "0003_events_passport",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1796682081278,
+      "tag": "0004_event_addons",
+      "breakpoints": true
     }
   ]
 }

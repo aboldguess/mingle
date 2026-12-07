@@ -4,7 +4,7 @@ import type Stripe from 'stripe';
 import { meetings, organizations, stripeEvents } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { badRequest } from '../lib/errors.js';
-import { planForPrice } from './billing.js';
+import { markAddonPaid, planForSubscription } from './billing.js';
 
 export const webhookRoutes: FastifyPluginAsync = async (app) => {
   const { db, config, stripe, media } = app.deps;
@@ -28,10 +28,18 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
 
     try {
       switch (event.type) {
-        case 'checkout.session.completed': {
+        case 'checkout.session.completed':
+        case 'checkout.session.async_payment_succeeded': {
           const session = event.data.object as Stripe.Checkout.Session;
+          if (session.metadata?.kind === 'event_addon') {
+            const row = await markAddonPaid(db, session);
+            if (row) {
+              await audit(db, null, { orgId: row.orgId, action: 'billing.addon_paid', target: row.meetingId, metadata: { addon: row.addon, quantity: row.quantity, amountPence: row.amountPence } });
+            }
+            break;
+          }
           const orgId = session.client_reference_id;
-          if (orgId && typeof session.customer === 'string') {
+          if (session.mode === 'subscription' && orgId && typeof session.customer === 'string') {
             await db
               .update(organizations)
               .set({
@@ -63,7 +71,7 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
   async function applySubscription(sub: Stripe.Subscription, deleted: boolean) {
     const customerId = typeof sub.customer === 'string' ? sub.customer : sub.customer.id;
     const item = sub.items.data[0];
-    const plan = planForPrice(config, item?.price.id);
+    const plan = planForSubscription(config, { metadata: sub.metadata, priceId: item?.price.id });
     const periodEnd = item?.current_period_end ? new Date(item.current_period_end * 1000) : null;
     const orgId = sub.metadata?.orgId;
     const where = orgId ? eq(organizations.id, orgId) : eq(organizations.stripeCustomerId, customerId);

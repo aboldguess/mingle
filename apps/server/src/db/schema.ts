@@ -326,6 +326,34 @@ export const connectionNotes = pgTable(
   (t) => [primaryKey({ columns: [t.userId, t.identity] })],
 );
 
+/**
+ * One-off unlocks bought for a single event (see entitlements.ts). A row is
+ * written as "pending" when checkout starts and turns "paid" when Stripe says so.
+ */
+export const eventAddons = pgTable(
+  'event_addons',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    addon: text('addon').notNull(),
+    quantity: integer('quantity').notNull().default(1),
+    /** Total charged, in pence. */
+    amountPence: integer('amount_pence').notNull(),
+    currency: text('currency').notNull().default('gbp'),
+    status: text('status').notNull().default('pending'),
+    stripeSessionId: text('stripe_session_id'),
+    purchasedBy: uuid('purchased_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    paidAt: timestamp('paid_at', { withTimezone: true }),
+  },
+  (t) => [uniqueIndex('event_addons_session_unique').on(t.stripeSessionId), index('event_addons_meeting_idx').on(t.meetingId, t.status), index('event_addons_org_idx').on(t.orgId)],
+);
+
 /** Processed Stripe webhook event ids, for idempotency. */
 export const stripeEvents = pgTable('stripe_events', {
   id: text('id').primaryKey(),

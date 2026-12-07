@@ -7,6 +7,7 @@ import { requireUser } from '../lib/auth.js';
 import { badRequest, conflict, notFound } from '../lib/errors.js';
 import { hasBlockedWord } from '../lib/filter.js';
 import { buildIcs } from '../lib/ics.js';
+import { effectiveCapacity, entitlementsFor } from '../services/entitlements.js';
 import { coverUrl, loadMeeting, requireHost } from './meetings.js';
 
 const COVER_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -38,6 +39,8 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
     const { meeting: m, org } = access;
     const [host] = m.hostId ? await db.select({ name: users.name }).from(users).where(eq(users.id, m.hostId)) : [];
     const registered = await registeredCount(m.id);
+    // The organiser's own limit, or the plan's delegate limit if that is lower.
+    const capacity = effectiveCapacity(m, await entitlementsFor(db, m, org));
     const [mine] = req.user
       ? await db
           .select({ id: registrations.id })
@@ -56,9 +59,9 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
         timeZone: m.timeZone,
         status: m.status,
         coverUrl: coverUrl(m),
-        capacity: m.capacity,
+        capacity,
         registered,
-        spotsLeft: m.capacity === null ? null : Math.max(0, m.capacity - registered),
+        spotsLeft: capacity === null ? null : Math.max(0, capacity - registered),
         registrationOpen: m.registrationOpen && m.status !== 'cancelled' && m.status !== 'ended',
         questions: m.questions,
         guestsAllowed: m.allowGuests && !org.membersOnlyMeetings,
@@ -96,6 +99,7 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
       const answers = m.questions.map((_, i) => body.answers[i] ?? '');
       const userId = req.user && req.user.email.toLowerCase() === body.email ? req.user.id : null;
 
+      const capacity = effectiveCapacity(m, await entitlementsFor(db, m, org));
       const outcome = await db.transaction(async (tx) => {
         // Serialise registrations per event so the last seat can't be sold twice.
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${m.id}::text))`);
@@ -107,9 +111,9 @@ export const eventRoutes: FastifyPluginAsync = async (app) => {
           await tx.update(registrations).set({ name: body.name, answers, ...(userId ? { userId } : {}) }).where(eq(registrations.id, existing.id));
           return 'updated' as const;
         }
-        if (m.capacity !== null) {
+        if (capacity !== null) {
           const [row] = await tx.select({ n: count() }).from(registrations).where(eq(registrations.meetingId, m.id));
-          if ((row?.n ?? 0) >= m.capacity) return 'full' as const;
+          if ((row?.n ?? 0) >= capacity) return 'full' as const;
         }
         await tx.insert(registrations).values({ meetingId: m.id, name: body.name, email: body.email, userId, answers });
         return 'created' as const;

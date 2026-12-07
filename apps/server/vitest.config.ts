@@ -10,8 +10,6 @@ const testEnv: Record<string, string> = {
   LIVEKIT_API_SECRET: 'devsecret-devsecret-devsecret-devsecret',
   STRIPE_SECRET_KEY: 'sk_test_dummy',
   STRIPE_WEBHOOK_SECRET: 'whsec_test',
-  STRIPE_PRICE_PRO: 'price_pro',
-  STRIPE_PRICE_BUSINESS: 'price_business',
 };
 // Global setup runs in this process, so expose the env here as well.
 Object.assign(process.env, testEnv);

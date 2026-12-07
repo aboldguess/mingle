@@ -7,9 +7,8 @@ import { requireOrgRole, requireUser } from '../lib/auth.js';
 import { newToken, sha256 } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound, paymentRequired } from '../lib/errors.js';
 import { billingEnabled } from '../config.js';
-import { effectivePlan, PLANS } from '../plans.js';
+import { effectivePlan, PLANS, publicPlan } from '../entitlements.js';
 import { createOrganization, memberCount, ownerCount } from '../services/orgs.js';
-import { syncSeats } from './billing.js';
 
 const role = z.enum(['owner', 'admin', 'member']);
 const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -41,7 +40,8 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
         membersOnlyMeetings: org.membersOnlyMeetings,
       },
       role,
-      limits: PLANS[plan],
+      plan: publicPlan(PLANS[plan]),
+      limits: PLANS[plan].limits,
       usage: { members: await memberCount(db, org.id) },
       billingEnabled: billingEnabled(config),
     };
@@ -107,7 +107,6 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
     }
     await db.delete(memberships).where(and(eq(memberships.orgId, ctx.org.id), eq(memberships.userId, target.userId)));
     await audit(db, req, { orgId: ctx.org.id, actorId: user.id, action: isSelf ? 'member.left' : 'member.removed', target: target.userId });
-    await syncSeats(app.deps, ctx.org.id, req.log);
     return { ok: true };
   });
 
@@ -128,9 +127,10 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
     const body = z.object({ email: z.string().trim().toLowerCase().email(), role: role.default('member') }).parse(req.body);
     if (body.role === 'owner' && ctx.role !== 'owner') throw forbidden('Only owners can invite owners');
 
-    const limits = PLANS[effectivePlan(ctx.org)];
-    if ((await memberCount(db, ctx.org.id)) >= limits.maxMembers) {
-      throw paymentRequired(`The ${limits.name} plan allows ${limits.maxMembers} members. Upgrade to add more.`);
+    const plan = PLANS[effectivePlan(ctx.org)];
+    const maxMembers = plan.limits.teamMembers;
+    if (maxMembers !== null && (await memberCount(db, ctx.org.id)) >= maxMembers) {
+      throw paymentRequired(`The ${plan.name} plan has room for ${maxMembers} organisers. Host and Pro have room for more.`, 'team_limit');
     }
     const alreadyMember = await db
       .select({ id: users.id })
@@ -194,7 +194,6 @@ export const orgRoutes: FastifyPluginAsync = async (app) => {
       await tx.update(invitations).set({ acceptedAt: new Date() }).where(eq(invitations.id, invite.id));
     });
     await audit(db, req, { orgId: invite.orgId, actorId: user.id, action: 'invitation.accepted', target: invite.email });
-    await syncSeats(app.deps, invite.orgId, req.log);
     return { orgId: invite.orgId };
   });
 

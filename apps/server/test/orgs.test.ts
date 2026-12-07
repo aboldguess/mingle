@@ -25,7 +25,8 @@ describe('organisations', () => {
     const res = await client.get(`/api/orgs/${orgId}`);
     expect(res.statusCode).toBe(200);
     expect(res.data.role).toBe('owner');
-    expect(res.data.limits.maxMeetingMinutes).toBe(40);
+    expect(res.data.limits.delegatesPerEvent).toBe(50);
+    expect(res.data.plan.id).toBe('free');
     expect(res.data.usage.members).toBe(1);
   });
 

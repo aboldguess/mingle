@@ -55,8 +55,10 @@ services:
       # Optional: Stripe test-mode keys to try upgrades locally.
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:-}
+      STRIPE_PRICE_HOST: ${STRIPE_PRICE_HOST:-}
+      STRIPE_PRICE_HOST_ANNUAL: ${STRIPE_PRICE_HOST_ANNUAL:-}
       STRIPE_PRICE_PRO: ${STRIPE_PRICE_PRO:-}
-      STRIPE_PRICE_BUSINESS: ${STRIPE_PRICE_BUSINESS:-}
+      STRIPE_PRICE_PRO_ANNUAL: ${STRIPE_PRICE_PRO_ANNUAL:-}
       # Email, alerts and the legal pages: set with `mingle email setup` and `mingle alerts setup`.
       # Without SMTP_URL, emails (and their links) are written to the app log instead.
       SMTP_URL: ${SMTP_URL:-}

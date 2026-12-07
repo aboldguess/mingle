@@ -7,9 +7,10 @@ import { admissionRequests, meetingBans, meetings, memberships, organizations, u
 import { audit } from '../lib/audit.js';
 import { requireOrgRole, requireUser, roleAtLeast } from '../lib/auth.js';
 import { newMeetingCode } from '../lib/crypto.js';
-import { badRequest, forbidden, HttpError, notFound, paymentRequired, unauthorized } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../lib/errors.js';
 import { hasBlockedWord, maskText } from '../lib/filter.js';
-import { effectivePlan, PLANS } from '../plans.js';
+import { doorLimit } from '../entitlements.js';
+import { entitlementsFor } from '../services/entitlements.js';
 import { convertDeckToPdf, MAX_DECK_BYTES, PPTX_TYPE } from '../services/convert.js';
 import { roomNameFor, type MediaService } from '../services/livekit.js';
 
@@ -164,32 +165,29 @@ export function requireHost(access: MeetingAccess) {
   if (!access.isHost) throw forbidden('Only the host can do that');
 }
 
-/** Minutes left before the plan's meeting length limit ends this meeting, or null if not started. */
-export function minutesRemaining(meeting: Meeting, org: Organization, now = new Date()): number | null {
-  if (!meeting.startedAt) return null;
-  const limit = PLANS[effectivePlan(org)].maxMeetingMinutes;
-  return limit - (now.getTime() - meeting.startedAt.getTime()) / 60000;
-}
-
 async function issueJoin(
   deps: { db: Db; media: MediaService },
   access: MeetingAccess,
   who: { identity: string; name: string; isHost: boolean; email?: string | null; role?: EventRole },
 ) {
   const { meeting, org } = access;
-  const plan = PLANS[effectivePlan(org)];
+  const ent = await entitlementsFor(deps.db, meeting, org);
   const roomName = roomNameFor(meeting.code);
-  const remaining = minutesRemaining(meeting, org);
-  if (meeting.status === 'live' && remaining !== null && remaining <= 0) {
-    throw paymentRequired(`This meeting reached the ${plan.maxMeetingMinutes}-minute limit of the ${plan.name} plan.`, 'time_limit');
+  const role = who.role ?? 'attendee';
+  // The delegate limit is checked at the door only, with a little grace, and
+  // never applies to the people running the event. Nobody inside is removed.
+  const limit = doorLimit(ent.limits);
+  if (limit !== null && !who.isHost && role === 'attendee') {
+    const inside = await deps.media.listParticipantCount(roomName);
+    if (inside >= limit) throw conflict('This event is full right now. Please try again in a little while.', 'event_full');
   }
-  await deps.media.ensureRoom(roomName, { maxParticipants: plan.maxParticipants });
+  // Leave room in the media server for hosts, speakers and sponsors over the door limit (0 = no limit).
+  await deps.media.ensureRoom(roomName, { maxParticipants: limit === null ? 0 : limit + 25 });
   let startedAt = meeting.startedAt;
   if (meeting.status !== 'live' || !startedAt) {
     startedAt = new Date();
     await deps.db.update(meetings).set({ status: 'live', startedAt, endedAt: null }).where(eq(meetings.id, meeting.id));
   }
-  const role = who.role ?? 'attendee';
   const isPresenter = who.isHost || role === 'speaker' || Boolean(who.email && meeting.presenterEmails.includes(who.email.toLowerCase()));
   const token = await deps.media.createJoinToken({
     roomName,
@@ -198,7 +196,6 @@ async function issueJoin(
     isHost: who.isHost,
     metadata: { meetingCode: meeting.code, isPresenter, role },
   });
-  const endsAt = new Date(startedAt.getTime() + plan.maxMeetingMinutes * 60000);
   return {
     status: 'admitted' as const,
     token,
@@ -210,7 +207,10 @@ async function issueJoin(
     role,
     /** The stage starts roped off when the host pre-agreed who presents. */
     stageRestricted: meeting.presenterEmails.length > 0,
-    planLimitEndsAt: plan.maxMeetingMinutes < 24 * 60 ? endsAt : null,
+    /** Events are never cut off by a plan; kept for older clients. */
+    planLimitEndsAt: null,
+    /** What this event includes, so the venue can show (or quietly lock) paid extras. */
+    entitlements: { plan: ent.plan, pass: ent.pass, features: ent.features, breakoutRooms: ent.limits.breakoutRooms },
   };
 }
 
@@ -481,25 +481,4 @@ export async function endMeeting(db: Db, media: MediaService, meeting: Meeting) 
     .update(meetings)
     .set({ status: 'ended', endedAt: new Date(), startedAt: null })
     .where(eq(meetings.id, meeting.id));
-}
-
-/**
- * Ends live meetings that ran past their plan's length limit. Runs on an
- * interval in the server process; safe to run on several instances at once.
- */
-export async function enforceMeetingLimits(db: Db, media: MediaService, now = new Date()): Promise<number> {
-  const live = await db
-    .select({ meeting: meetings, org: organizations })
-    .from(meetings)
-    .innerJoin(organizations, eq(organizations.id, meetings.orgId))
-    .where(eq(meetings.status, 'live'));
-  let ended = 0;
-  for (const { meeting, org } of live) {
-    const remaining = minutesRemaining(meeting, org, now);
-    if (remaining !== null && remaining <= 0) {
-      await endMeeting(db, media, meeting);
-      ended++;
-    }
-  }
-  return ended;
 }

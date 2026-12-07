@@ -3,7 +3,6 @@ import { buildApp } from './app.js';
 import { loadConfig } from './config.js';
 import { createDb } from './db/client.js';
 import { runMigrations } from './db/migrate.js';
-import { enforceMeetingLimits } from './routes/meetings.js';
 import { buildWordList } from './lib/filter.js';
 import { createAlerter } from './services/alerts.js';
 import { createLiveKitService } from './services/livekit.js';
@@ -33,17 +32,12 @@ async function main() {
     alerts.notify(`rejection:${String(err)}`, 'Unhandled error', String(err));
   });
 
-  const enforcer = setInterval(() => {
-    enforceMeetingLimits(db, media).catch((err) => app.log.error({ err }, 'meeting limit enforcement failed'));
-  }, 30_000);
-
   const purge = () => purgeExpiredData(db).catch((err) => app.log.error({ err }, 'data retention purge failed'));
   void purge();
   const purger = setInterval(purge, 60 * 60 * 1000);
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'shutting down');
-    clearInterval(enforcer);
     clearInterval(purger);
     await app.close();
     await pool.end();

@@ -41,10 +41,18 @@ const envSchema = z.object({
   SOFFICE_PATH: z.string().default('soffice'),
   LIVEKIT_API_SECRET: z.string().min(1),
 
+  /**
+   * Stripe. Only the secret key and webhook secret are needed: prices come from
+   * src/entitlements.ts and are sent to Stripe at checkout. Use test-mode keys
+   * (sk_test_…) until you are ready to take real money.
+   */
   STRIPE_SECRET_KEY: optional,
   STRIPE_WEBHOOK_SECRET: optional,
+  /** Optional Stripe price ids, if you prefer to manage plan prices in the Stripe dashboard. */
+  STRIPE_PRICE_HOST: optional,
+  STRIPE_PRICE_HOST_ANNUAL: optional,
   STRIPE_PRICE_PRO: optional,
-  STRIPE_PRICE_BUSINESS: optional,
+  STRIPE_PRICE_PRO_ANNUAL: optional,
 
   /**
    * Outgoing email. With SMTP_URL set (smtp://user:pass@host:587 or smtps://…:465) mail goes
@@ -93,5 +101,5 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
 }
 
 export function billingEnabled(config: Config): boolean {
-  return Boolean(config.STRIPE_SECRET_KEY && config.STRIPE_PRICE_PRO && config.STRIPE_PRICE_BUSINESS);
+  return Boolean(config.STRIPE_SECRET_KEY);
 }

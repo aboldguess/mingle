@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createDb } from '../src/db/client.js';
 import { meetings, organizations } from '../src/db/schema.js';
-import { enforceMeetingLimits } from '../src/routes/meetings.js';
 import { Client, createTestApp, signUp, type TestCtx } from './helpers.js';
 
 let ctx: TestCtx;
@@ -39,7 +38,8 @@ describe('meetings', () => {
     const host = await client.post(`/api/meetings/${code}/join`);
     expect(host.statusCode).toBe(200);
     expect(host.data).toMatchObject({ status: 'admitted', isHost: true, identity: `u_${userId}`, serverUrl: 'wss://livekit.test' });
-    expect(host.data.planLimitEndsAt).toBeTruthy(); // free plan: 40 minute cap
+    expect(host.data.planLimitEndsAt).toBeNull(); // no plan cuts an event off
+    expect(host.data.entitlements).toMatchObject({ plan: 'free', features: [] });
 
     const guest = new Client(ctx.app);
     const info = await guest.get(`/api/meetings/${code}`);
@@ -52,7 +52,8 @@ describe('meetings', () => {
     expect(joined.data.identity).toMatch(/^g_/);
 
     const roomCalls = ctx.media.calls.filter((c) => c.op === 'ensureRoom' && c.args[0] === `mingle-${code}`);
-    expect(roomCalls[0]!.args[1]).toEqual({ maxParticipants: 100 });
+    // Free: 50 delegates + 5 grace at the door + 25 spare for hosts and speakers.
+    expect(roomCalls[0]!.args[1]).toEqual({ maxParticipants: 80 });
   });
 
   it('requires sign-in when guests are not allowed', async () => {
@@ -176,31 +177,46 @@ describe('meetings', () => {
 });
 
 describe('plan limits', () => {
-  it('ends free meetings after 40 minutes but not paid ones', async () => {
-    const free = await signUp(ctx.app);
-    const paid = await signUp(ctx.app);
-    await db.update(organizations).set({ plan: 'pro', subscriptionStatus: 'active' }).where(eq(organizations.id, paid.orgId));
-    const freeMeeting = await createMeeting(free.client, free.orgId);
-    const paidMeeting = await createMeeting(paid.client, paid.orgId);
-    await free.client.post(`/api/meetings/${freeMeeting.code}/join`);
-    const paidJoin = await paid.client.post(`/api/meetings/${paidMeeting.code}/join`);
-    expect(paidJoin.data.planLimitEndsAt).toBeNull();
-
-    const fortyOneMinutesLater = new Date(Date.now() + 41 * 60_000);
-    await enforceMeetingLimits(db, ctx.media, fortyOneMinutesLater);
-    const [f] = await db.select().from(meetings).where(eq(meetings.code, freeMeeting.code));
-    const [p] = await db.select().from(meetings).where(eq(meetings.code, paidMeeting.code));
-    expect(f!.status).toBe('ended');
-    expect(p!.status).toBe('live');
-  });
-
-  it('refuses to rejoin a live free meeting past the limit', async () => {
+  it('never ends a live event for time', async () => {
     const free = await signUp(ctx.app);
     const m = await createMeeting(free.client, free.orgId);
     await free.client.post(`/api/meetings/${m.code}/join`);
-    await db.update(meetings).set({ startedAt: new Date(Date.now() - 45 * 60_000) }).where(eq(meetings.code, m.code));
+    await db.update(meetings).set({ startedAt: new Date(Date.now() - 5 * 60 * 60_000) }).where(eq(meetings.code, m.code));
     const res = await free.client.post(`/api/meetings/${m.code}/join`);
-    expect(res.statusCode).toBe(402);
-    expect(res.data.error.code).toBe('time_limit');
+    expect(res.statusCode).toBe(200);
+  });
+
+  it('turns attendees away at the door over the delegate limit plus grace, never the host', async () => {
+    const free = await signUp(ctx.app);
+    const m = await createMeeting(free.client, free.orgId);
+    const count = ctx.media.listParticipantCount;
+    try {
+      // Free: 50 delegates, 5 extra at the door.
+      ctx.media.listParticipantCount = async () => 54;
+      expect((await new Client(ctx.app).post(`/api/meetings/${m.code}/join`, { displayName: 'Late one' })).statusCode).toBe(200);
+      ctx.media.listParticipantCount = async () => 55;
+      const full = await new Client(ctx.app).post(`/api/meetings/${m.code}/join`, { displayName: 'Too late' });
+      expect(full.statusCode).toBe(409);
+      expect(full.data.error.code).toBe('event_full');
+      expect(full.data.error.message).not.toMatch(/plan|upgrade/i);
+      expect((await free.client.post(`/api/meetings/${m.code}/join`)).statusCode).toBe(200);
+    } finally {
+      ctx.media.listParticipantCount = count;
+    }
+  });
+
+  it('has no door limit on Pro', async () => {
+    const paid = await signUp(ctx.app);
+    await db.update(organizations).set({ plan: 'pro', subscriptionStatus: 'active' }).where(eq(organizations.id, paid.orgId));
+    const m = await createMeeting(paid.client, paid.orgId);
+    const count = ctx.media.listParticipantCount;
+    try {
+      ctx.media.listParticipantCount = async () => 5000;
+      expect((await new Client(ctx.app).post(`/api/meetings/${m.code}/join`, { displayName: 'Crowd' })).statusCode).toBe(200);
+    } finally {
+      ctx.media.listParticipantCount = count;
+    }
+    const ensure = ctx.media.calls.filter((c) => c.op === 'ensureRoom').at(-1)!;
+    expect(ensure.args[1]).toMatchObject({ maxParticipants: 0 });
   });
 });

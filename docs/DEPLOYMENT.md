@@ -23,14 +23,20 @@ so meetings are marked ended when everyone leaves.
 
 ## 2. Set up Stripe
 
-1. Create a Stripe account and stay in **test mode** first.
-2. Create two products, **Pro** and **Business**, each with a recurring monthly price **per unit**
-   (Mingle bills one unit per organisation member). Copy the two `price_...` ids.
-3. Turn on the **Customer portal** (Settings → Billing → Customer portal) and allow plan switching between the two prices, cancellation and invoice history.
+1. Create a Stripe account and stay in **test mode** first. Copy the test secret key (`sk_test_...`).
+2. No products or prices are needed: plan prices (Free, Host, Pro) and one-off event unlocks come
+   from `apps/server/src/entitlements.ts` and are sent to Stripe at checkout. See
+   [PRICING.md](PRICING.md). If you would rather manage plan prices in Stripe, create them and set
+   `STRIPE_PRICE_HOST` / `STRIPE_PRICE_PRO` (and the `_ANNUAL` variants).
+3. Turn on the **Customer portal** (Settings → Billing → Customer portal) and allow cancellation and invoice history.
 4. Add a webhook endpoint `https://<your-domain>/api/webhooks/stripe` for these events:
-   `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`.
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
+   `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`.
    Copy its signing secret (`whsec_...`).
 5. Turn on Stripe Tax if you need VAT/sales tax, and set up your statement descriptor and branding.
+
+On a self-hosted server, `./mingle billing setup` asks for the two keys and saves them in
+`.mingle/settings.env` (they are never shown or logged), then restart with `./mingle up`.
 
 When ready to charge real money, repeat with live-mode keys.
 
@@ -45,7 +51,7 @@ When ready to charge real money, repeat with live-mode keys.
 | `LIVEKIT_API_URL` | no | internal `http(s)://` URL for LiveKit's server API if it differs from `LIVEKIT_URL` |
 | `STRIPE_SECRET_KEY` | for billing | `sk_live_...` |
 | `STRIPE_WEBHOOK_SECRET` | for billing | `whsec_...` |
-| `STRIPE_PRICE_PRO` / `STRIPE_PRICE_BUSINESS` | for billing | `price_...` |
+| `STRIPE_PRICE_HOST` / `STRIPE_PRICE_PRO` (and `_ANNUAL`) | no | `price_...`, only if you manage plan prices in Stripe; otherwise prices come from `apps/server/src/entitlements.ts` |
 | `TRUST_PROXY` | behind a load balancer | `true` |
 | `PORT` | no | `3000` |
 | `MIGRATE_ON_START` | no | `true` (default) runs SQL migrations at boot |
