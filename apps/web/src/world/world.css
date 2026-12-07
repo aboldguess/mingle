@@ -191,3 +191,79 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .person-more { flex-basis: 100%; display: flex; flex-direction: column; gap: 6px; padding: 6px 0 2px 14px; }
 .person-more select, .person-more textarea { width: 100%; font: inherit; font-size: 0.8rem; }
 .report-note { margin: 8px 0 2px; padding: 6px 8px; border-radius: 8px; background: rgba(214,92,92,0.14); border: 1px solid rgba(214,92,92,0.4); }
+
+/* ---------- Phones and tablets ----------
+   Everything shrinks out of the way of the view: a thin status line up top,
+   a slim icon column down the right, and a thumbstick bottom left. */
+.thumbstick { display: none; }
+.world.touch { -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+.world.touch .world-stage { touch-action: none; }
+.world.touch .hud-top-left { top: max(8px, env(safe-area-inset-top)); left: max(8px, env(safe-area-inset-left)); max-width: calc(100vw - 150px); gap: 0; }
+.world.touch .hud-title { display: none; }
+.world.touch .hud-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; gap: 4px; }
+.world.touch .hud-chips::-webkit-scrollbar { display: none; }
+.world.touch .hud-chips .chip { font-size: 0.68rem; padding: 1px 8px; white-space: nowrap; flex-shrink: 0; }
+
+/* Map hides until asked for; the face cam takes its corner, small. */
+.world.touch .hud-top-right { top: max(8px, env(safe-area-inset-top)); right: calc(max(8px, env(safe-area-inset-right)) + 56px); }
+.world.touch .hud-top-right.map-hidden { display: none; }
+.world.touch .minimap { width: 110px; height: 176px; }
+.world.touch .hud-bottom { position: static; padding: 0; }
+.world.touch .selfview { position: absolute; z-index: 5; top: max(8px, env(safe-area-inset-top)); right: calc(max(8px, env(safe-area-inset-right)) + 56px); width: 64px; height: 48px; border-width: 2px; border-radius: 8px; }
+.world.touch .hud-top-right:not(.map-hidden) ~ .hud-bottom .selfview { display: none; }
+.world.touch .selfview-off { font-size: 1.1rem; }
+.world.touch .selfview-name { display: none; }
+
+/* The slim side bar. */
+.world.touch .hud-buttons {
+  position: absolute; z-index: 6; right: max(6px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom));
+  width: 48px; backdrop-filter: none; background: var(--hud-bg-strong); flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; gap: 2px; padding: 3px; border-radius: 14px;
+  overflow-y: auto; overflow-x: visible; scrollbar-width: none;
+}
+.world.touch .hud-buttons::-webkit-scrollbar { display: none; }
+.world.touch .hud-buttons .hud-sep { display: none; }
+.world.touch .hud-btn { min-width: 0; width: 40px; min-height: 40px; padding: 2px 0; font-size: 1.15rem; justify-content: center; flex-shrink: 0; }
+.world.touch .hud-btn span { display: none; }
+.world.touch .hud-btn.leave { align-self: auto; padding: 0; font-size: 0.62rem; margin-top: auto; }
+.world.touch .hud-more { position: static; }
+.world.touch .hud-menu { position: fixed; right: calc(max(6px, env(safe-area-inset-right)) + 56px); bottom: max(8px, env(safe-area-inset-bottom)); top: auto; width: min(270px, calc(100vw - 80px)); max-height: calc(100% - 24px); overflow-y: auto; }
+.hud-emotes { position: fixed; z-index: 7; right: calc(max(6px, env(safe-area-inset-right)) + 56px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: var(--hud-bg-strong); border: 1px solid var(--hud-border); }
+
+/* Chat, tips and toasts keep clear of the stick and the side bar. */
+.world.touch .hud-chat { bottom: 168px; left: max(8px, env(safe-area-inset-left)); width: calc(100vw - 80px); }
+.world.touch .chat-line { font-size: 0.78rem; }
+.world.touch .hud-tip { top: calc(max(8px, env(safe-area-inset-top)) + 30px); bottom: auto; left: calc(50% - 28px); max-width: calc(100vw - 84px); font-size: 0.74rem; padding: 4px 6px 4px 10px; }
+.world.touch .hud-toasts { top: calc(max(8px, env(safe-area-inset-top)) + 72px); left: calc(50% - 28px); width: calc(100vw - 84px); }
+.world.touch .hud-toast { font-size: 0.78rem; }
+.world.touch .hud-banner { top: calc(max(8px, env(safe-area-inset-top)) + 30px); left: calc(50% - 28px); max-width: calc(100vw - 84px); font-size: 0.8rem; }
+.world.touch .world-panel { left: max(8px, env(safe-area-inset-left)); right: calc(max(6px, env(safe-area-inset-right)) + 56px); top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom)); width: auto; overflow-y: auto; }
+.world.touch .slide-bar { bottom: 164px; left: calc(50% - 28px); max-width: calc(100vw - 84px); }
+.world.touch .slide-thumb { width: 64px; height: 36px; }
+.world.touch .front-row { padding: 40px 64px 24px 12px; }
+.world.touch .pause-card { padding: 18px 18px; max-height: calc(100% - 16px); overflow-y: auto; }
+.world.touch .pause-card h2 { font-size: 1.25rem; }
+.touch-keys { grid-template-columns: 1fr; font-size: 0.88rem; gap: 8px; }
+
+.world.touch .thumbstick {
+  display: block; position: absolute; z-index: 6; left: calc(max(16px, env(safe-area-inset-left)) + 4px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 4px);
+  width: 132px; height: 132px; border-radius: 50%; touch-action: none;
+}
+.thumbstick-ring { position: absolute; inset: 0; border-radius: 50%; background: rgba(24, 27, 34, 0.35); border: 2px solid rgba(255, 255, 255, 0.28); backdrop-filter: blur(3px); }
+.thumbstick-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(242, 240, 235, 0.82); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transition: transform 0.12s ease-out; pointer-events: none; }
+.thumbstick.active .thumbstick-knob { transition: none; background: var(--hud-accent); }
+.thumbstick.active .thumbstick-ring { border-color: rgba(226, 165, 74, 0.6); }
+
+/* Phone on its side: less height, so everything tightens up. */
+@media (max-height: 480px) {
+  .world.touch .hud-btn { width: 36px; min-height: 34px; font-size: 1rem; }
+  .world.touch .hud-buttons { width: auto; display: grid; grid-template-columns: repeat(2, 36px); grid-auto-rows: 36px; align-content: start; }
+  .world.touch .hud-btn.leave { grid-column: span 2; width: auto; }
+  .world.touch .hud-menu, .world.touch .hud-emotes { right: calc(max(6px, env(safe-area-inset-right)) + 92px); }
+  .world.touch .world-panel { right: calc(max(6px, env(safe-area-inset-right)) + 92px); }
+  .world.touch .hud-top-right, .world.touch .selfview { right: calc(max(6px, env(safe-area-inset-right)) + 92px); }
+  .world.touch .thumbstick { width: 112px; height: 112px; }
+  .world.touch .hud-chat { bottom: 12px; left: 150px; width: calc(100vw - 220px); }
+  .world.touch .slide-bar { bottom: 12px; }
+}
+.world.touch .selfview.cam-off { display: none; }
+.world.touch .tip-skip { white-space: nowrap; }

@@ -98,6 +98,22 @@ export class World {
   inputEnabled = true;
   thirdPerson = false;
   mouseSensitivity = 0.0022;
+  /** Phones and tablets: no pointer lock, the on-screen stick and drag-to-look drive us instead. */
+  touchMode = false;
+  /** The on-screen thumbstick, each axis -1..1: x is right, y is forward. */
+  readonly stick = { x: 0, y: 0 };
+  /**
+   * Simple touch controls (default): the stick walks forward/back and turns left/right,
+   * and dragging the view only turns. Advanced: the stick strafes and dragging looks up and down too.
+   */
+  private _advancedTouch = false;
+  get advancedTouch() {
+    return this._advancedTouch;
+  }
+  set advancedTouch(on: boolean) {
+    this._advancedTouch = on;
+    if (!on) this.pitch = 0;
+  }
   blasterColor: string;
 
   constructor(
@@ -218,6 +234,7 @@ export class World {
       this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * this.mouseSensitivity, -1.45, 1.45);
     };
     const onMouseDown = (e: MouseEvent) => {
+      if (this.touchMode) return; // taps fire from the touch layer; phones have no pointer lock
       if (!this.isLocked) {
         if (e.target === canvas && this.inputEnabled) void this.lock();
         return;
@@ -264,6 +281,15 @@ export class World {
   /** Release all held keys, e.g. when a chat box takes focus. */
   clearKeys() {
     this.keys.clear();
+    this.stick.x = 0;
+    this.stick.y = 0;
+  }
+
+  /** Drag-to-look on a touch screen, in CSS pixels. Up/down only with advanced controls. */
+  touchLook(dx: number, dy: number) {
+    if (!this.inputEnabled) return;
+    this.yaw -= dx * 0.0065;
+    if (this._advancedTouch) this.pitch = THREE.MathUtils.clamp(this.pitch - dy * 0.0055, -1.2, 1.2);
   }
 
   // ------------------------------------------------------------------ remotes
@@ -471,9 +497,17 @@ export class World {
     // Arrow keys turn too, for people who prefer not to capture the mouse.
     if (k.has('ArrowLeft')) this.yaw += 2.2 * dt;
     if (k.has('ArrowRight')) this.yaw -= 2.2 * dt;
-    const fwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
-    const strafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
-    const speed = k.has('ShiftLeft') || k.has('ShiftRight') ? SPRINT : WALK;
+    // The touch stick: forward/back always; sideways turns (simple) or strafes (advanced).
+    const st = this.inputEnabled ? this.stick : { x: 0, y: 0 };
+    const stickStrafe = this._advancedTouch ? st.x : 0;
+    if (!this._advancedTouch) this.yaw -= st.x * Math.abs(st.x) * 2.4 * dt;
+    const keyFwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
+    const keyStrafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
+    const fwd = THREE.MathUtils.clamp(keyFwd + st.y, -1, 1);
+    const strafe = THREE.MathUtils.clamp(keyStrafe + stickStrafe, -1, 1);
+    // Keys are all-or-nothing; the stick walks slower the less you push it.
+    const analog = keyFwd || keyStrafe ? 1 : Math.min(1, Math.hypot(st.y, stickStrafe));
+    const speed = (k.has('ShiftLeft') || k.has('ShiftRight') ? SPRINT : WALK) * analog;
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     let mx = -sin * fwd + cos * strafe;

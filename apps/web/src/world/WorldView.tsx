@@ -14,6 +14,7 @@ import { type Branding, isPod, type PodId, PODS, type Zone } from './venue';
 import { type Stroke, Whiteboards } from './whiteboard';
 import { getSite, reportClientError } from '../site';
 import { checkSupport } from './support';
+import { isTouchDevice, loadAdvancedTouch, saveAdvancedTouch, Thumbstick, useTouchLook } from './touch';
 
 /** People you blocked at an event stay blocked if you reload or rejoin it (this browser only). */
 const blockedKey = (code?: string) => `mingle.blocked.${code ?? 'solo'}`;
@@ -59,12 +60,12 @@ const ZONE_LABEL: Record<Zone, string> = { lobby: 'Networking lobby', auditorium
 
 /** First-run tips, shown one at a time until each is done. */
 const TIPS = [
-  { id: 'move', text: 'Walk with W A S D and look around with the mouse.' },
-  { id: 'talk', text: 'Walk up to someone to talk: voices get louder as you get closer.' },
-  { id: 'front', text: 'Keynotes are through the big doors. Press F from anywhere for a front-row view.' },
-  { id: 'card', text: 'Stand near someone and press E to give them your business card.' },
-  { id: 'pods', text: 'The glass pods in the back corners are soundproof, with a shared whiteboard (B) inside.' },
-  { id: 'more', text: 'Under More: live captions, voice levelling and body language (7 nod, 8 wave, 9 lean in, 0 shrug).' },
+  { id: 'move', text: 'Walk with W A S D and look around with the mouse.', touch: 'Walk with the stick, bottom left. Drag the view to look around.' },
+  { id: 'talk', text: 'Walk up to someone to talk: voices get louder as you get closer.', touch: 'Walk up to someone to talk: voices get louder as you get closer.' },
+  { id: 'front', text: 'Keynotes are through the big doors. Press F from anywhere for a front-row view.', touch: 'Keynotes are through the big doors. Tap 🎬 from anywhere for a front-row view.' },
+  { id: 'card', text: 'Stand near someone and press E to give them your business card.', touch: 'Stand near someone and tap 🤝 to give them your business card.' },
+  { id: 'pods', text: 'The glass pods in the back corners are soundproof, with a shared whiteboard (B) inside.', touch: 'The glass pods in the back corners are soundproof, with a shared whiteboard inside.' },
+  { id: 'more', text: 'Under More: live captions, voice levelling and body language (7 nod, 8 wave, 9 lean in, 0 shrug).', touch: 'Under ⋯ More: captions, body language and advanced controls (strafe, look up and down).' },
 ] as const;
 type TipId = (typeof TIPS)[number]['id'];
 
@@ -148,6 +149,11 @@ function Venue(props: WorldViewProps) {
 
   const cardsKey = `mingle.cards.${props.code ?? 'demo'}`;
   const [locked, setLocked] = useState(false);
+  /** Phone or tablet: thumbstick, drag-to-look and a slim side bar instead of the bottom bar. */
+  const [touch] = useState(isTouchDevice);
+  const [advancedTouch, setAdvancedTouch] = useState(loadAdvancedTouch);
+  const [mapOpen, setMapOpen] = useState(false);
+  const [emotesOpen, setEmotesOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(true);
   const [zone, setZone] = useState<Zone>('lobby');
   const [chat, setChat] = useState<ChatLine[]>([]);
@@ -248,6 +254,8 @@ function Venue(props: WorldViewProps) {
     boards.onChange = () => setBoardRev((r) => r + 1);
     boardsRef.current = boards;
     world.events.onPointerLockChange = setLocked;
+    world.touchMode = touch;
+    world.advancedTouch = advancedTouch;
     let lastPos = world.pos.clone();
     let walked = 0;
     world.events.onZoneChange = (z) => {
@@ -867,6 +875,17 @@ function Venue(props: WorldViewProps) {
     if (!world.teleport(p.x, p.z)) toast('Can’t stand there. Pick an open spot on the map.');
   };
 
+  // Touch: drag the view to look, tap it for confetti.
+  const getWorld = useCallback(() => worldRef.current, []);
+  useTouchLook(containerRef, getWorld, touch, () => worldRef.current?.fire());
+  const toggleAdvancedTouch = () => {
+    const on = !advancedTouch;
+    setAdvancedTouch(on);
+    saveAdvancedTouch(on);
+    if (worldRef.current) worldRef.current.advancedTouch = on;
+    toast(on ? 'Advanced controls: the stick strafes, and dragging the view looks up and down too.' : 'Simple controls: the stick walks and turns, and dragging the view turns.');
+  };
+
   // HUD keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -1003,7 +1022,7 @@ function Venue(props: WorldViewProps) {
   };
 
   return (
-    <div className="world" onMouseDown={resumeAudio} data-splatted={timesSplatted}>
+    <div className={`world ${touch ? 'touch' : ''}`} onMouseDown={resumeAudio} onTouchEnd={resumeAudio} data-splatted={timesSplatted}>
       <div ref={containerRef} className="world-stage" />
 
       {/* Top left: where am I */}
@@ -1014,7 +1033,7 @@ function Venue(props: WorldViewProps) {
         </div>
         <div className="row hud-chips">
           <span className={`chip chip-${zone}`}>{ZONE_LABEL[zone]}</span>
-          {mode === 'solo' && <span className="chip">Solo demo</span>}
+          {mode === 'solo' && !touch && <span className="chip">Solo demo</span>}
           {secondsLeft !== null && <span className={`chip ${secondsLeft < 300 ? 'chip-warn' : ''}`}>{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')} left</span>}
           {props.code && <button className="chip chip-btn" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
           {micHolderName && <span className="chip">🎤 {micHolderName} has the mic</span>}
@@ -1025,13 +1044,13 @@ function Venue(props: WorldViewProps) {
       </div>
 
       {/* Top right: minimap */}
-      <div className="hud hud-top-right">
+      <div className={`hud hud-top-right ${touch && !mapOpen ? 'map-hidden' : ''}`}>
         <canvas ref={minimapRef} width={160} height={256} className="minimap" aria-label="Map: click to teleport" title="Click the map to teleport" onClick={onMinimapClick} />
-        <span className="chip small-chip">Click map to teleport</span>
+        <span className="chip small-chip">{touch ? 'Tap the map to teleport' : 'Click map to teleport'}</span>
         {splats > 0 && <div className="chip small-chip">Confetti landed: {splats}</div>}
       </div>
 
-      {locked && !frontRow && <div className="crosshair" aria-hidden />}
+      {(locked || (touch && !showHelp)) && !frontRow && <div className="crosshair" aria-hidden />}
 
       {connection === 'reconnecting' && <div className="hud-banner hud-banner-warn">Connection lost, reconnecting… you’ll be put back where you were.</div>}
       {announcement && (
@@ -1055,7 +1074,7 @@ function Venue(props: WorldViewProps) {
 
       {tip && !showHelp && !frontRow && !deck && !deckBusy && (
         <div className="hud-tip">
-          <span>💡 {tip.text}</span>
+          <span>💡 {touch ? tip.touch : tip.text}</span>
           <button className="tip-skip" onClick={() => doneTip(tip.id)}>Got it</button>
         </div>
       )}
@@ -1113,7 +1132,7 @@ function Venue(props: WorldViewProps) {
 
       {/* Bottom bar: familiar meeting controls */}
       <div className="hud hud-bottom">
-        <div className="selfview" title="Your face, as others see it">
+        <div className={`selfview ${camOn ? '' : 'cam-off'}`} title="Your face, as others see it">
           {/* Framed like your telly: zoomed onto your face (mirrored, like a mirror). */}
           <div className="selfview-zoom" style={{ transform: `scale(${selfCam.zoom})`, transformOrigin: `${(1 - selfCam.x) * 100}% ${selfCam.y * 100}%` }}>
             <video ref={selfViewRef} muted playsInline autoPlay style={{ display: camOn ? 'block' : 'none' }} />
@@ -1125,24 +1144,50 @@ function Venue(props: WorldViewProps) {
           <button className={`hud-btn ${micOn ? '' : 'off'}`} onClick={toggleMic} title="Microphone (M)">{micOn ? '🎙️' : '🔇'}<span>{micOn ? 'Mute' : 'Unmute'}</span></button>
           <button className={`hud-btn ${camOn ? '' : 'off'}`} onClick={toggleCam} title="Camera (C)">{camOn ? '📹' : '🚫'}<span>{camOn ? 'Stop video' : 'Start video'}</span></button>
           <span className="hud-sep" />
-          <button className={`hud-btn ${sharing ? 'on' : ''}`} onClick={toggleShare} disabled={!sharing && zone !== 'stage'} title={zone === 'stage' ? 'Share your screen on the big screen (P)' : 'Walk onto the stage to share your screen'}>🖥️<span>{sharing ? 'Stop share' : 'Share'}</span></button>
-          <button className={`hud-btn ${deck ? 'on' : ''}`} onClick={pickSlides} disabled={!deck && zone !== 'stage'} title={zone === 'stage' ? 'Put a PDF or PowerPoint deck on the big screen (L)' : 'Step up to the podium to show slides'}>📑<span>{deck ? 'Stop slides' : 'Slides'}</span></button>
+          {(!touch || zone === 'stage' || sharing) && <button className={`hud-btn ${sharing ? 'on' : ''}`} onClick={toggleShare} disabled={!sharing && zone !== 'stage'} title={zone === 'stage' ? 'Share your screen on the big screen (P)' : 'Walk onto the stage to share your screen'}>🖥️<span>{sharing ? 'Stop share' : 'Share'}</span></button>}
+          {(!touch || zone === 'stage' || deck) && <button className={`hud-btn ${deck ? 'on' : ''}`} onClick={pickSlides} disabled={!deck && zone !== 'stage'} title={zone === 'stage' ? 'Put a PDF or PowerPoint deck on the big screen (L)' : 'Step up to the podium to show slides'}>📑<span>{deck ? 'Stop slides' : 'Slides'}</span></button>}
           <input ref={deckInputRef} type="file" accept={DECK_ACCEPT} hidden onChange={(e) => e.target.files?.[0] && void startSlides(e.target.files[0])} />
           <button className={`hud-btn ${frontRow ? 'on' : ''}`} onClick={toggleFrontRow} title="Front-row view of the big screen (F)">🎬<span>Front row</span></button>
           <button className={`hud-btn ${panel === 'people' ? 'on' : ''}`} onClick={() => togglePanel('people')} title="People (Tab)">👥<span>People {people.length}</span></button>
           <button className={`hud-btn ${chatOpen ? 'on' : ''}`} onClick={openChat} title="Chat (Enter)">💬<span>Chat</span></button>
           <button className={`hud-btn ${panel === 'cards' ? 'on' : ''}`} onClick={() => togglePanel('cards')} title="Business cards: E to give yours, K to view">🪪<span>Cards {cards.length || ''}</span></button>
+          {touch && <button className="hud-btn" onClick={giveCard} title="Give your card to the person next to you">🤝<span>Give card</span></button>}
           <button className={`hud-btn ${handUp ? 'on' : ''}`} onClick={toggleHand} title="Raise hand (R)">✋<span>{handUp ? 'Lower' : 'Raise'}</span></button>
           <span className="hud-sep" />
-          {EMOTES.map((e, i) => (
-            <button key={e} className="hud-btn emote" onClick={() => emote(e)} title={`React (${i + 1})`}>{e}</button>
-          ))}
+          {touch ? (
+            <div className="hud-more">
+              <button className={`hud-btn ${emotesOpen ? 'on' : ''}`} onClick={() => { setEmotesOpen((o) => !o); setMenuOpen(false); }} title="React">😀<span>React</span></button>
+              {emotesOpen && (
+                <div className="hud-emotes" role="menu">
+                  {EMOTES.map((e) => (
+                    <button key={e} className="hud-btn emote" onClick={() => { emote(e); setEmotesOpen(false); }}>{e}</button>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : (
+            EMOTES.map((e, i) => (
+              <button key={e} className="hud-btn emote" onClick={() => emote(e)} title={`React (${i + 1})`}>{e}</button>
+            ))
+          )}
           <span className="hud-sep" />
           {isPod(zone) && <button className={`hud-btn ${board ? 'on' : ''}`} onClick={openBoard} title="Pod whiteboard (B)">🖊️<span>Whiteboard</span></button>}
           <div className="hud-more">
-            <button className={`hud-btn ${menuOpen ? 'on' : ''}`} onClick={() => { setMenuOpen((m) => !m); worldRef.current?.unlock(); }} title="Captions, voice levelling, body language">⋯<span>More</span></button>
+            <button className={`hud-btn ${menuOpen ? 'on' : ''}`} onClick={() => { setMenuOpen((m) => !m); setEmotesOpen(false); worldRef.current?.unlock(); }} title="Captions, voice levelling, body language">⋯<span>More</span></button>
             {menuOpen && (
               <div className="hud-menu" role="menu">
+                {touch && (
+                  <>
+                    <div className="menu-title">Controls</div>
+                    <label className="toggle">
+                      Advanced controls (strafe, look up and down)
+                      <input type="checkbox" checked={advancedTouch} onChange={toggleAdvancedTouch} />
+                    </label>
+                    <div className="hint">{advancedTouch ? 'The stick strafes; drag the view to look in any direction.' : 'The stick walks and turns; drag the view to turn.'}</div>
+                    <button className="btn btn-sm" onClick={() => { setShowHelp(true); setMenuOpen(false); }}>How to play</button>
+                    {props.code && <button className="btn btn-sm" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
+                  </>
+                )}
                 <div className="menu-title">Accessibility</div>
                 <label className="toggle">
                   Live captions of my speech
@@ -1162,11 +1207,14 @@ function Venue(props: WorldViewProps) {
               </div>
             )}
           </div>
+          {touch && <button className={`hud-btn ${mapOpen ? 'on' : ''}`} onClick={() => setMapOpen((m) => !m)} title="Map: tap it to teleport">🗺️<span>Map</span></button>}
           <button className={`hud-btn ${thirdPerson ? 'on' : ''}`} onClick={() => worldRef.current && (worldRef.current.thirdPerson = !worldRef.current.thirdPerson)} title="Switch first/third person (V)">👀<span>View</span></button>
           {props.isHost && props.onEndForAll && <button className="hud-btn danger" onClick={props.onEndForAll} title="End the event for everyone">⏹️<span>End all</span></button>}
           <button className="hud-btn leave" onClick={leave} title="Leave">Leave</button>
         </div>
       </div>
+
+      {touch && !showHelp && !frontRow && !board && !menuOpen && !panel && <Thumbstick world={getWorld} advanced={advancedTouch} />}
 
       {splat && (
         <div className="splat" key={splat.at}>
@@ -1174,15 +1222,24 @@ function Venue(props: WorldViewProps) {
         </div>
       )}
 
-      {!locked && !chatOpen && !showHelp && !frontRow && <div className="hud-resume">Click the view to look around · <kbd>H</kbd> help</div>}
+      {!touch && !locked && !chatOpen && !showHelp && !frontRow && <div className="hud-resume">Click the view to look around · <kbd>H</kbd> help</div>}
       {showHelp && !chatOpen && (
         <div className="hud-pause" onClick={(e) => e.target === e.currentTarget && setShowHelp(false)}>
           <div className="pause-card">
             <h2>Welcome to {props.title}</h2>
             <p className="muted">Walk up to people to talk. Keynotes are through the big doors.</p>
-            <button className="btn btn-primary btn-lg" onClick={() => { resumeAudio(); setShowHelp(false); void worldRef.current?.lock(); }}>
-              Click to play
+            <button className="btn btn-primary btn-lg" onClick={() => { resumeAudio(); setShowHelp(false); if (!touch) void worldRef.current?.lock(); }}>
+              {touch ? 'Tap to start' : 'Click to play'}
             </button>
+            {touch ? (
+              <div className="keys touch-keys">
+                <span>🕹️ Stick, bottom left: push up to walk, sideways to {advancedTouch ? 'strafe' : 'turn'}</span>
+                <span>👆 Drag the view to look around</span>
+                <span>👉 Tap the view: confetti (lobby only)</span>
+                <span>Buttons on the right: mic, camera, people, chat, cards, map and more</span>
+                <span>⋯ More → Advanced controls to strafe and look up and down</span>
+              </div>
+            ) : (
             <div className="keys">
               <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> walk</span>
               <span><kbd>Mouse</kbd> look</span>
@@ -1201,6 +1258,7 @@ function Venue(props: WorldViewProps) {
               <span><kbd>B</kbd> whiteboard (in a pod)</span>
               <span><kbd>Esc</kbd> free the mouse</span>
             </div>
+            )}
           </div>
         </div>
       )}

@@ -39,7 +39,7 @@ export function PlayPage() {
         </div>
         <PreJoinStudio defaultName={me?.user.name ?? ''} color={color} onColor={setColor} profile={profile} onProfile={setProfile} joinLabel="Enter the venue" withMic={false} onJoin={setChoices} />
         <p className="small muted" style={{ margin: 0 }}>
-          Best on a computer with a keyboard and mouse. Want real people? <Link to={me ? '/app' : '/signup'}>Host an event</Link>.
+          Works with a keyboard and mouse, or on a phone with the on-screen stick. Want real people? <Link to={me ? '/app' : '/signup'}>Host an event</Link>.
         </p>
       </div>
     </div>
