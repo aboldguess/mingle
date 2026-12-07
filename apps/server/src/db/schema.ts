@@ -22,6 +22,15 @@ const createdAt = () => timestamp('created_at', { withTimezone: true }).notNull(
 export const orgRole = pgEnum('org_role', ['owner', 'admin', 'member']);
 export const meetingStatus = pgEnum('meeting_status', ['scheduled', 'live', 'ended', 'cancelled']);
 
+/** One in-world screen: a stored event file and the page (slide) on show. */
+export interface ScreenState {
+  fileId: string;
+  page: number;
+  /** Who put it up, for "Ana's slides". */
+  by: string;
+  at: string;
+}
+
 export const users = pgTable(
   'users',
   {
@@ -142,6 +151,13 @@ export const meetings = pgTable(
     interestTags: text('interest_tags').array().notNull().default(sql`'{}'::text[]`),
     /** Bumped on each cover upload, for cache busting. 0 = no cover. */
     coverVersion: integer('cover_version').notNull().default(0),
+    /**
+     * What each in-world screen shows, so it stays put when the presenter
+     * walks away and late arrivals see it straight away. Keyed by screen
+     * ('main' = the big screen, 'podA'/'podB' = the screens beside the pod
+     * whiteboards).
+     */
+    screens: jsonb('screens').$type<Record<string, ScreenState>>().notNull().default({}),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
     createdAt: createdAt(),
@@ -435,3 +451,53 @@ export const boothAssets = pgTable('booth_assets', {
   data: bytea('data').notNull(),
   createdAt: createdAt(),
 });
+
+/**
+ * Slides and files uploaded to an event. They stay on the platform after the
+ * event and make up its debrief pack. Kept in Postgres, like covers, so a
+ * self-hosted server needs no separate file store and `mingle backup` covers
+ * them. Select the metadata columns explicitly: `data` and `pdf` are big.
+ */
+export const eventFiles = pgTable(
+  'event_files',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** slides (PDF or PowerPoint), image, whiteboard (a saved board) or file (anything else). */
+    kind: text('kind').notNull(),
+    mime: text('mime').notNull(),
+    bytes: integer('bytes').notNull(),
+    data: bytea('data').notNull(),
+    /** A PDF copy for the in-world screens (PowerPoint and Word decks, converted once at upload). */
+    pdf: bytea('pdf'),
+    /** Shown in the debrief pack. Hosts can hide a file without deleting it. */
+    inDebrief: boolean('in_debrief').notNull().default(true),
+    uploaderId: uuid('uploader_id').references(() => users.id, { onDelete: 'set null' }),
+    /** LiveKit identity of whoever uploaded it (u_<id> or g_<guest id>). */
+    uploaderIdentity: text('uploader_identity').notNull(),
+    uploaderName: text('uploader_name').notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index('event_files_meeting_idx').on(t.meetingId, t.createdAt)],
+);
+
+/** Everyone who walked into an event: unlocks its debrief pack for them afterwards. */
+export const eventAttendees = pgTable(
+  'event_attendees',
+  {
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    identity: text('identity').notNull(),
+    userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+    name: text('name').notNull(),
+    firstJoinedAt: timestamp('first_joined_at', { withTimezone: true }).notNull().defaultNow(),
+    lastJoinedAt: timestamp('last_joined_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.identity] }), index('event_attendees_user_idx').on(t.userId)],
+);
+
+export type EventFile = typeof eventFiles.$inferSelect;

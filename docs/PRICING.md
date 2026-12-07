@@ -127,4 +127,5 @@ regulars, and the biggest pass is still a fraction of a single room hire.
 | Delegates per event | Enforced at registration (public page) and at the door with grace. |
 | Team members | Enforced when inviting. |
 | Branding | The in-venue signage tool is locked with a one-line hint on Free. |
-| Breakout rooms, venues, debrief pack, signage, sponsors, analytics | Limits are defined; enforced when each feature lands. Their unlocks show "coming soon" until then. |
+| Debrief pack | Built: delegates who attended or registered download every deck, file and saved whiteboard (one zip or file by file). Uploads and screens work on every plan; files are kept for the plan's `fileRetentionDays` after the event. |
+| Breakout rooms, venues, signage, sponsors, analytics | Limits are defined; enforced when each feature lands. Their unlocks show "coming soon" until then. |

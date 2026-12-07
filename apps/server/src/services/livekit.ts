@@ -27,7 +27,16 @@ export interface MediaService {
   /** Send a data message from the server to everyone in a room (booth state). Clients trust only these for booths. */
   sendData(roomName: string, topic: string, payload: unknown, to?: string[]): Promise<void>;
   /** Check a join token we issued: which room and who it admits, or null if it isn't valid. */
-  verifyJoinToken(token: string): Promise<{ room: string; identity: string } | null>;
+  verifyJoinToken(token: string): Promise<JoinClaims | null>;
+}
+
+/** Who a join token admits, and the flags we put in it. */
+export interface JoinClaims {
+  room: string;
+  identity: string;
+  name: string;
+  isHost: boolean;
+  isPresenter: boolean;
 }
 
 /** LiveKit's HTTP API uses http(s); clients connect over ws(s). */
@@ -117,7 +126,13 @@ export function createLiveKitService(config: Config): MediaService {
       try {
         const claims = await verifier.verify(token);
         if (!claims.video?.roomJoin || !claims.video.room || !claims.sub) return null;
-        return { room: claims.video.room, identity: claims.sub };
+        let meta: { isHost?: unknown; isPresenter?: unknown } = {};
+        try {
+          meta = JSON.parse(claims.metadata ?? '{}');
+        } catch {
+          /* no metadata */
+        }
+        return { room: claims.video.room, identity: claims.sub, name: claims.name ?? '', isHost: meta.isHost === true, isPresenter: meta.isPresenter === true };
       } catch {
         return null;
       }

@@ -36,7 +36,7 @@ export class FakeMedia implements MediaService {
   }
   async verifyJoinToken(token: string) {
     const g = this.grants.find((x) => `token-for-${x.identity}` === token);
-    return g ? { room: g.roomName, identity: g.identity } : null;
+    return g ? { room: g.roomName, identity: g.identity, name: g.name, isHost: g.isHost, isPresenter: g.metadata?.isPresenter === true } : null;
   }
   async receiveWebhook(body: string) {
     return JSON.parse(body);

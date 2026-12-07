@@ -42,6 +42,17 @@ export function convertDeckToPdf(deck: Buffer, opts: ConverterOptions = {}): Pro
   return run;
 }
 
+/** Office documents that can be turned into a PDF for the in-world screens. */
+export const CONVERTIBLE = ['pptx', 'ppt', 'odp', 'docx', 'doc', 'odt'] as const;
+export type Convertible = (typeof CONVERTIBLE)[number];
+
+/** Convert any supported office document (already checked by the caller) to PDF, one at a time. */
+export function convertToPdf(doc: Buffer, ext: Convertible, opts: ConverterOptions = {}): Promise<Buffer> {
+  const run = queue.then(() => convertWithBest(doc, ext, opts));
+  queue = run.catch(() => {});
+  return run;
+}
+
 async function convertWithBest(deck: Buffer, ext: string, opts: ConverterOptions): Promise<Buffer> {
   const soffice = opts.soffice ?? 'soffice';
   if (!opts.officeUrl) {

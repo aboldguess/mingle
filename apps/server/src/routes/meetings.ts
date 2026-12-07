@@ -3,7 +3,7 @@ import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
-import { admissionRequests, meetingBans, meetings, memberships, organizations, users, type Meeting, type Organization, type User } from '../db/schema.js';
+import { admissionRequests, eventAttendees, meetingBans, meetings, memberships, organizations, users, type Meeting, type Organization, type User } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { requireOrgRole, requireUser, roleAtLeast } from '../lib/auth.js';
 import { newMeetingCode } from '../lib/crypto.js';
@@ -197,7 +197,7 @@ export function requireHost(access: MeetingAccess) {
 async function issueJoin(
   deps: { db: Db; media: MediaService },
   access: MeetingAccess,
-  who: { identity: string; name: string; isHost: boolean; email?: string | null; role?: EventRole },
+  who: { identity: string; name: string; isHost: boolean; email?: string | null; role?: EventRole; userId?: string | null },
 ) {
   const { meeting, org } = access;
   const ent = await entitlementsFor(deps.db, meeting, org);
@@ -217,6 +217,11 @@ async function issueJoin(
     startedAt = new Date();
     await deps.db.update(meetings).set({ status: 'live', startedAt, endedAt: null }).where(eq(meetings.id, meeting.id));
   }
+  // Remember who came: it unlocks the event's debrief pack for them afterwards.
+  await deps.db
+    .insert(eventAttendees)
+    .values({ meetingId: meeting.id, identity: who.identity, userId: who.userId ?? null, name: who.name })
+    .onConflictDoUpdate({ target: [eventAttendees.meetingId, eventAttendees.identity], set: { lastJoinedAt: new Date(), name: who.name } });
   const isPresenter = who.isHost || role === 'speaker' || Boolean(who.email && meeting.presenterEmails.includes(who.email.toLowerCase()));
   const token = await deps.media.createJoinToken({
     roomName,
@@ -380,7 +385,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
         return reply.code(202).send({ status: 'waiting', requestId: request!.id });
       }
 
-      const result = await issueJoin({ db, media }, access, { identity, name, isHost: access.isHost, email: user?.email, role: access.eventRole });
+      const result = await issueJoin({ db, media }, access, { identity, name, isHost: access.isHost, email: user?.email, role: access.eventRole, userId: user?.id });
       await audit(db, req, { orgId: org.id, actorId: user?.id, action: 'meeting.joined', target: meeting.code, metadata: { identity, guest: !user } });
       return result;
     },
@@ -409,7 +414,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     if (await isBanned(db, access.meeting.id, identity)) throw BANNED();
     const [waiting] = request.userId ? await db.select({ id: users.id, email: users.email }).from(users).where(eq(users.id, request.userId)) : [];
     const role = waiting ? eventRole(access.meeting, waiting, false) : 'attendee';
-    return issueJoin({ db, media }, access, { identity, name: request.displayName, isHost: role === 'cohost', email: waiting?.email, role });
+    return issueJoin({ db, media }, access, { identity, name: request.displayName, isHost: role === 'cohost', email: waiting?.email, role, userId: request.userId });
   });
 
   app.get<{ Params: { code: string } }>('/meetings/:code/admissions', async (req) => {

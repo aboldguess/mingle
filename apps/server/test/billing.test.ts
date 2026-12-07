@@ -51,7 +51,8 @@ describe('billing', () => {
     expect(body.plans.map((p: { monthlyPence: number }) => p.monthlyPence)).toEqual([0, 1900, 5900]);
     expect(body.addons.find((a: { id: string }) => a.id === 'pass_200')).toMatchObject({ pricePence: 2900, available: true });
     // Unlocks for features this server can't deliver yet can't be bought.
-    expect(body.addons.find((a: { id: string }) => a.id === 'debrief')).toMatchObject({ available: false });
+    expect(body.addons.find((a: { id: string }) => a.id === 'debrief')).toMatchObject({ available: true });
+    expect(body.addons.find((a: { id: string }) => a.id === 'premium_venue')).toMatchObject({ available: false });
   });
 
   it('creates a Stripe checkout session for admins', async () => {
@@ -171,7 +172,7 @@ describe('event unlocks', () => {
   it('refuses unlocks that are not built yet or already included', async () => {
     const { client, orgId } = await signUp(ctx.app);
     const m = await eventFor(client, orgId);
-    const soon = await client.post(`/api/meetings/${m.code}/addons/checkout`, { addon: 'debrief' });
+    const soon = await client.post(`/api/meetings/${m.code}/addons/checkout`, { addon: 'premium_venue' });
     expect(soon.data.error.code).toBe('not_available');
     await db.update(organizations).set({ plan: 'pro', subscriptionStatus: 'active' }).where(eq(organizations.id, orgId));
     const pro = await client.post(`/api/meetings/${m.code}/addons/checkout`, { addon: 'pass_200' });

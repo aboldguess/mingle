@@ -74,6 +74,7 @@ function Privacy({ site, contact }: { site: SiteInfo; contact: ReactNode }) {
           <tr><td>Account: name, email, password (stored only as a one-way hash)</td><td>To give you an account (contract)</td><td>Until you ask us to delete it</td></tr>
           <tr><td>Sign-in sessions: a random token, IP address, browser name</td><td>To keep you signed in and secure (legitimate interests)</td><td>30 days</td></tr>
           <tr><td>Organisations, teams, invitations, events you schedule</td><td>To run the service (contract)</td><td>Until deleted by you or your organisation</td></tr>
+          <tr><td>Slides, files and whiteboards shared at an event, with the name of who shared them, and a list of who attended</td><td>To show them on the venue's screens and give delegates the event's debrief pack (contract, legitimate interests)</td><td>Until the organiser deletes them, and from 30 days after the event, or longer on the organiser's paid plan</td></tr>
           <tr><td>Audit log of sign-ins and admin actions, with IP address</td><td>Security and accountability (legitimate interests)</td><td>Up to 12 months</td></tr>
           <tr><td>Reports you make or that are made about you, and event bans</td><td>Keeping events safe (legitimate interests)</td><td>Up to 12 months</td></tr>
           <tr><td>Billing: Stripe customer and subscription ids (no card details)</td><td>To take payment (contract, legal obligation)</td><td>As long as the law requires</td></tr>
@@ -81,7 +82,7 @@ function Privacy({ site, contact }: { site: SiteInfo; contact: ReactNode }) {
         </tbody>
       </table>
       <h2>During an event</h2>
-      <p>Your camera, microphone, screen share, chat, emotes, captions, name tag and position in the venue are sent live to the other people in the event through our media server. <strong>We do not record or store them.</strong> Captions are made by your browser's own speech recognition, which may send audio to your browser maker (for example Google, in Chrome). Slides you upload are converted on our server and then discarded; they are shared with the event, not kept. Business cards you collect are kept in your own browser.</p>
+      <p>Your camera, microphone, screen share, chat, emotes, captions, name tag and position in the venue are sent live to the other people in the event through our media server. <strong>We do not record or store them.</strong> Captions are made by your browser's own speech recognition, which may send audio to your browser maker (for example Google, in Chrome). Slides and files you share at an event are kept with the event: they appear on the venue's screens and in the event's debrief pack, which the organiser, the people who attended and the people who registered can download afterwards. The organiser can hide or delete them, and you can delete your own. Business cards you collect are kept in your own browser.</p>
       <h2>Who else sees it</h2>
       <p>The people in your event, as above. Service providers who help us run Mingle, only for that purpose: {site.billingEnabled ? 'Stripe (payments), ' : ''}our email provider (sending you emails){', '}and, if we use it, a hosted video service such as LiveKit Cloud. We don't sell your data or use it for advertising.</p>
       <h2>Your rights</h2>
