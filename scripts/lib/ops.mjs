@@ -445,17 +445,29 @@ export function billingStatus() {
 
 // ------------------------------------------------------------------ PowerPoint
 
+/** host:port the running app container is published on, from Docker itself, or undefined. */
+function publishedAppAddress() {
+  const cmd = composeCommand();
+  if (!cmd) return undefined;
+  const r = capture(cmd[0], [...cmd[1], ...composeArgs(['port', 'app', '3000'])], { env: { ...process.env, MINGLE_LIVEKIT_CONFIG: LIVEKIT_CONFIG_REL }, timeout: 15000 });
+  const m = r.code === 0 ? r.stdout.trim().split('\n')[0].match(/^(.*):(\d+)$/) : null;
+  if (!m) return undefined;
+  const host = m[1] === '0.0.0.0' || m[1] === '::' || m[1] === '[::]' || m[1] === '' ? 'localhost' : m[1];
+  return `${host}:${m[2]}`;
+}
+
 /**
  * Can the running Mingle convert PowerPoint decks? Asks the app itself, which checks its office
  * container. Returns { ok, text }: ok is false only when it should work and doesn't.
  */
-export async function officeCheck(s = readSettings(), fetchImpl = fetch) {
+export async function officeCheck(s = readSettings(), fetchImpl = fetch, published = publishedAppAddress()) {
   if (s.MINGLE_OFFICE === '0') return { ok: true, text: `PowerPoint uploads: off (PDF slides only). Turn on with: ${c.bold('./mingle up --office')}` };
-  const ports = [...new Set([s.MINGLE_PORT, '3000'].filter(Boolean))];
-  for (const port of ports) {
+  // Where the running app really is (it may have moved port, or listen on the LAN address only).
+  const bases = [...new Set([published, ...[s.MINGLE_PORT, '3000'].filter(Boolean).map((p) => `localhost:${p}`)].filter(Boolean))];
+  for (const base of bases) {
     let st;
     try {
-      const res = await fetchImpl(`http://localhost:${port}/api/slides/status`, { signal: AbortSignal.timeout(8000) });
+      const res = await fetchImpl(`http://${base}/api/slides/status`, { signal: AbortSignal.timeout(8000) });
       if (!res.ok) continue;
       st = await res.json();
     } catch {
