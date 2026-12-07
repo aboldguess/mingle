@@ -348,10 +348,22 @@ function runCapturing(cmd, args, opts) {
       tail = (tail + chunk.toString()).slice(-200000);
     };
     const child = spawn(cmd, args, { cwd: REPO_ROOT, ...opts, stdio: ['inherit', 'pipe', 'pipe'] });
+    // Stopping Mingle mid-build (Ctrl+C, or launchd/systemd stopping the service) must stop the build too.
+    // In a terminal Ctrl+C already reached the build, so only pass SIGINT on when there is no terminal.
+    const forward = {
+      SIGTERM: () => child.kill('SIGTERM'),
+      SIGHUP: () => child.kill('SIGTERM'),
+      SIGINT: () => (process.stdin.isTTY || isWindows ? undefined : child.kill('SIGINT')),
+    };
+    for (const [sig, fn] of Object.entries(forward)) process.on(sig, fn);
+    const done = (result) => {
+      for (const [sig, fn] of Object.entries(forward)) process.off(sig, fn);
+      resolve(result);
+    };
     child.stdout.on('data', (d) => keep(d, process.stdout));
     child.stderr.on('data', (d) => keep(d, process.stderr));
-    child.on('error', (err) => resolve({ code: 127, output: err.message }));
-    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 130 : 1), output: tail }));
+    child.on('error', (err) => done({ code: 127, output: err.message }));
+    child.on('close', (code, signal) => done({ code: code ?? (signal ? 130 : 1), output: tail }));
   });
 }
 
