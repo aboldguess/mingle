@@ -100,11 +100,22 @@
 kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #3d4048; color: #fff; border-radius: 4px; padding: 0 4px; margin-right: 2px; font: 600 0.72rem ui-monospace, monospace; }
 .hud-resume { position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 6; background: var(--hud-bg); padding: 5px 12px; border-radius: 999px; font-size: 0.8rem; pointer-events: none; white-space: nowrap; }
 
-/* Front-row view: the screen, big and undistracted. */
-.front-row { position: absolute; inset: 0; z-index: 7; background: rgba(12, 13, 17, 0.94); display: grid; place-items: center; padding: 48px 32px 120px; cursor: zoom-out; }
-.front-row canvas { max-width: 100%; max-height: 100%; width: auto; height: auto; border-radius: 6px; box-shadow: 0 10px 40px rgba(0,0,0,0.6); background: #000; }
-.front-row-empty { color: var(--hud-muted); font-size: 1.1rem; }
+/* Front-row view: the screen, big and undistracted. The canvas fills the free area and object-fit letterboxes the slide inside it, so
+   it always fits, keeps its shape and follows resizes and rotation. (max-width/height
+   on a grid item resolved against its own content, so big slides overflowed.) */
+.front-row {
+  position: absolute; inset: 0; z-index: 7; background: rgba(12, 13, 17, 0.94); display: flex; cursor: zoom-out;
+  padding: calc(48px + env(safe-area-inset-top, 0px)) calc(32px + env(safe-area-inset-right, 0px)) calc(120px + env(safe-area-inset-bottom, 0px)) calc(32px + env(safe-area-inset-left, 0px));
+}
+.front-row canvas { flex: 1 1 auto; width: 100%; height: 100%; min-width: 0; min-height: 0; object-fit: contain; filter: drop-shadow(0 10px 30px rgba(0,0,0,0.6)); }
+.front-row-empty { margin: auto; color: var(--hud-muted); font-size: 1.1rem; }
 .front-row-hint { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-size: 0.78rem; color: var(--hud-muted); }
+@media (max-width: 640px), (max-height: 500px) {
+  .front-row {
+    padding: calc(40px + env(safe-area-inset-top, 0px)) calc(8px + env(safe-area-inset-right, 0px)) calc(16px + env(safe-area-inset-bottom, 0px)) calc(8px + env(safe-area-inset-left, 0px));
+  }
+  .front-row-hint { width: max-content; max-width: calc(100% - 24px); text-align: center; top: calc(12px + env(safe-area-inset-top, 0px)); }
+}
 
 /* Side panels (people, cards, groups). */
 .world-panel { position: absolute; right: 12px; top: 250px; bottom: 120px; z-index: 6; width: min(310px, 90vw); border-radius: 12px; border: 1px solid var(--hud-border); background: var(--hud-bg-strong); color: var(--hud-text); backdrop-filter: blur(8px); }
