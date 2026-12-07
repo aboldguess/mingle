@@ -655,8 +655,12 @@ everyone, which is fine up to roughly 150 to 200 people. Bigger venues need:
   when they are within about 20 m, or in the same `sealed` room, or presenting in your hall. This
   is the change that makes The Arena and The Grand Expo possible in one room.
 - **Position updates by area.** Today every client sends its position to everyone. Above ~300
-  people, positions go on a LiveKit data topic per room so you only receive the people near you,
-  with a slower rate for distant ones (the minimap dots).
+  people, each client sends its position only to the people near it, by setting
+  `destinationIdentities` on the data message to the participants in its own and neighbouring
+  rooms (a LiveKit data *topic* only labels a packet, it does not limit who receives it). Distant
+  people's positions, for the minimap dots, come from a slower server-side relay that sends each
+  client a compact summary a few times a second. Above ~1,000, separate LiveKit rooms (instances,
+  below) take over.
 - **Instances** above ~1,000 (Mingle City, very big Grand Expo events): one LiveKit room per
   district or per copy of the venue, with a hop between them. This is roadmap chunk 12; it also
   needs a capacity check on a self-hosted Mac mini, as PRICING.md says for Pro.
