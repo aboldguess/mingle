@@ -256,17 +256,21 @@ test('office: pulled with retries, and Mingle starts without it rather than not 
 test('office: doctor explains how to get PowerPoint uploads back', async () => {
   const { officeCheck } = await import('../lib/ops.mjs');
   const answer = (body) => async () => ({ ok: true, json: async () => body });
-  assert.deepEqual(await officeCheck({}, answer({ powerpoint: true, via: 'office-service' })), { ok: true, text: 'PowerPoint uploads: working' });
-  let r = await officeCheck({}, answer({ powerpoint: false, reason: 'off' }));
+  assert.deepEqual(await officeCheck({}, answer({ powerpoint: true, via: 'office-service' }), null), { ok: true, text: 'PowerPoint uploads: working' });
+  let r = await officeCheck({}, answer({ powerpoint: false, reason: 'off' }), null);
   assert.equal(r.ok, false);
   assert.match(r.text, /--office/);
-  r = await officeCheck({}, answer({ powerpoint: false, reason: 'down' }));
+  r = await officeCheck({}, answer({ powerpoint: false, reason: 'down' }), null);
   assert.match(r.text, /isn't answering/);
-  r = await officeCheck({ MINGLE_OFFICE: '0' }, answer({}));
+  r = await officeCheck({ MINGLE_OFFICE: '0' }, answer({}), null);
   assert.equal(r.ok, true);
   assert.match(r.text, /off \(PDF slides only\)/);
   r = await officeCheck({}, async () => {
     throw new Error('ECONNREFUSED');
-  });
+  }, null);
   assert.match(r.text, /not running/);
+  // Asks where Docker actually published the app first (moved port, or LAN-only).
+  const asked = [];
+  await officeCheck({}, async (u) => (asked.push(u), { ok: true, json: async () => ({ powerpoint: true }) }), '192.168.1.20:3001');
+  assert.equal(asked[0], 'http://192.168.1.20:3001/api/slides/status');
 });
