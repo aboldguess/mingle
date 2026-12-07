@@ -250,6 +250,8 @@ export const passports = pgTable('passports', {
   goal: text('goal').notNull().default(''),
   contact: text('contact').notNull().default(''),
   pronouns: text('pronouns').notNull().default(''),
+  /** Optional LinkedIn profile, canonical https://www.linkedin.com/in/<handle>. Only ever shared on a card you hand over. */
+  linkedin: text('linkedin').notNull().default(''),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 });
 
@@ -301,6 +303,7 @@ export const cardExchanges = pgTable(
     goal: text('goal').notNull().default(''),
     contact: text('contact').notNull().default(''),
     pronouns: text('pronouns').notNull().default(''),
+    linkedin: text('linkedin').notNull().default(''),
     color: text('color'),
     look: jsonb('look').$type<Record<string, unknown>>(),
     createdAt: createdAt(),

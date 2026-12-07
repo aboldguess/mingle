@@ -7,6 +7,7 @@ import { Captioner, captionsSupported } from './captions';
 import { World } from './engine';
 import { findMatches, type Match } from './match';
 import { api } from '../api';
+import { connectOnLinkedIn, linkedInNote, normaliseLinkedIn } from '../linkedin';
 import { BoardEditor, CardsPanel, PeoplePanel, type PersonRow } from './panels';
 import { type Card, type ChatLine, WorldSession } from './session';
 import { convertDeck, DECK_ACCEPT, isPowerPoint, SlideDeck } from './slides';
@@ -297,7 +298,16 @@ function Venue(props: WorldViewProps) {
         onScreenOwner: (who) => who && toast(`${who} is on the big screen · press F for a front-row view`),
         onCard: (card) => {
           addCard(card);
-          toast(`${card.name} gave you their business card. Press E near them to give yours back.`);
+          if (card.linkedin) {
+            const url = card.linkedin;
+            toast(
+              `${card.name} gave you their business card. Press E near them to give yours back.`,
+              { label: 'Connect on LinkedIn', run: () => void connectOnLinkedIn(url, linkedInNote(card.name, props.title)) },
+              12000,
+            );
+          } else {
+            toast(`${card.name} gave you their business card. Press E near them to give yours back.`);
+          }
         },
         onSummon: (by) => toast(`${by} is calling everyone to the auditorium.`, { label: 'Take me there', run: goToAuditorium }, 15000),
         onAnnounce: (text, by) => setAnnouncement({ text, by, at: Date.now() }),
@@ -619,7 +629,7 @@ function Venue(props: WorldViewProps) {
     doneTip('card');
     world.localAvatar.emote('🪪');
     if (sessionRef.current) {
-      sessionRef.current.giveCard(id);
+      sessionRef.current.giveCard(id, props.profile?.linkedin);
       toast(`You gave ${sessionRef.current.nameOf(id)} your card. It goes in their connections book.`);
       // The server keeps it for them, so it is still there after the event, on any computer.
       if (props.code && props.joinToken) {
@@ -627,7 +637,7 @@ function Venue(props: WorldViewProps) {
         void fetch(`/api/meetings/${props.code}/cards`, {
           method: 'POST',
           headers: { 'content-type': 'application/json', 'x-mingle-token': props.joinToken },
-          body: JSON.stringify({ to: id, card: { name: props.name, tag: p?.tag ?? '', goal: p?.goal ?? '', contact: p?.contact ?? '', pronouns: p?.pronouns ?? '', color: props.color, look: p?.look ?? null } }),
+          body: JSON.stringify({ to: id, card: { name: props.name, tag: p?.tag ?? '', goal: p?.goal ?? '', contact: p?.contact ?? '', pronouns: p?.pronouns ?? '', linkedin: normaliseLinkedIn(p?.linkedin ?? '') ?? '', color: props.color, look: p?.look ?? null } }),
         }).catch(() => {});
       }
     } else {

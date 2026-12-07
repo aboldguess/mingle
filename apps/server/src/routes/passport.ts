@@ -6,6 +6,7 @@ import { audit } from '../lib/audit.js';
 import { createSession, publicUser, requireUser } from '../lib/auth.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { hasBlockedWord, maskText } from '../lib/filter.js';
+import { normaliseLinkedIn } from '../lib/linkedin.js';
 import { cardInput, IDENTITY_RE, passportInput } from '../lib/passport.js';
 import { consumeEmailToken, sendSignInEmail } from '../services/email-links.js';
 import { roomNameFor } from '../services/livekit.js';
@@ -36,7 +37,7 @@ export const passportRoutes: FastifyPluginAsync = async (app) => {
   app.get('/passport', async (req) => {
     const user = requireUser(req);
     const [p] = await db.select().from(passports).where(eq(passports.userId, user.id));
-    return { passport: p ? { color: p.color, look: p.look, tag: p.tag, goal: p.goal, contact: p.contact, pronouns: p.pronouns, updatedAt: p.updatedAt } : null };
+    return { passport: p ? { color: p.color, look: p.look, tag: p.tag, goal: p.goal, contact: p.contact, pronouns: p.pronouns, linkedin: p.linkedin, updatedAt: p.updatedAt } : null };
   });
 
   app.put('/passport', { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } }, async (req) => {
@@ -54,7 +55,7 @@ export const passportRoutes: FastifyPluginAsync = async (app) => {
       .values({ userId: user.id, ...values })
       .onConflictDoUpdate({ target: passports.userId, set: values })
       .returning();
-    return { passport: { color: p!.color, look: p!.look, tag: p!.tag, goal: p!.goal, contact: p!.contact, pronouns: p!.pronouns, updatedAt: p!.updatedAt } };
+    return { passport: { color: p!.color, look: p!.look, tag: p!.tag, goal: p!.goal, contact: p!.contact, pronouns: p!.pronouns, linkedin: p!.linkedin, updatedAt: p!.updatedAt } };
   });
 
   // ----- Handing over a business card -----
@@ -84,6 +85,7 @@ export const passportRoutes: FastifyPluginAsync = async (app) => {
         goal: mask(body.card.goal),
         contact: body.card.contact,
         pronouns: mask(body.card.pronouns),
+        linkedin: body.card.linkedin,
         color: body.card.color ?? null,
         look: body.card.look ?? null,
       };
@@ -131,6 +133,7 @@ export const passportRoutes: FastifyPluginAsync = async (app) => {
       goal: string;
       contact: string;
       pronouns: string;
+      linkedin: string;
       color: string | null;
       look: unknown;
       swapped: boolean;
@@ -146,7 +149,7 @@ export const passportRoutes: FastifyPluginAsync = async (app) => {
       let p = people.get(id);
       if (!p) {
         // Rows are newest first, so the first card we see is their latest one.
-        p = { id, name: c.name, tag: c.tag, goal: c.goal, contact: c.contact, pronouns: c.pronouns, color: c.color, look: c.look, swapped: false, note: noteOf.get(id) ?? '', lastMet: c.createdAt, events: [] };
+        p = { id, name: c.name, tag: c.tag, goal: c.goal, contact: c.contact, pronouns: c.pronouns, linkedin: c.linkedin || normaliseLinkedIn(c.contact) || '', color: c.color, look: c.look, swapped: false, note: noteOf.get(id) ?? '', lastMet: c.createdAt, events: [] };
         people.set(id, p);
       }
       p.swapped ||= gaveTo.has(c.fromIdentity) || gaveTo.has(id);

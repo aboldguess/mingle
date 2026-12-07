@@ -16,6 +16,7 @@ import type { PlayerState, World } from './engine';
 import { type Branding, isPod, type PodId } from './venue';
 import type { Stroke } from './whiteboard';
 import { maskText } from './filter';
+import { normaliseLinkedIn } from '../linkedin';
 
 /**
  * Glue between the 3D world and a LiveKit room:
@@ -44,8 +45,8 @@ type Msg =
   /** Whiteboard stroke, or a wipe. */
   | { t: 'wb'; s: Stroke }
   | { t: 'wbx'; b: PodId }
-  /** Hand me your business card: sent to one person. */
-  | { t: 'k'; to: string }
+  /** Hand me your business card: sent to one person only, with our LinkedIn if we added one. */
+  | { t: 'k'; to: string; li?: string }
   /** Raised hand. */
   | { t: 'r'; up: boolean }
   /** Host only: who holds the hall mic (null = nobody). */
@@ -76,6 +77,8 @@ export interface Card {
   name: string;
   tag: string;
   contact: string;
+  /** Their LinkedIn profile (canonical linkedin.com/in/ URL), if they chose to put it on their card. */
+  linkedin?: string;
   at: number;
 }
 
@@ -254,9 +257,9 @@ export class WorldSession {
 
   // ---------------------------------------------------------------- outgoing
 
-  private send(msg: Msg, reliable: boolean) {
+  private send(msg: Msg, reliable: boolean, to?: string[]) {
     if (this.room.state !== 'connected') return;
-    void this.room.localParticipant.publishData(this.enc.encode(JSON.stringify(msg)), { reliable, topic: TOPIC }).catch(() => {});
+    void this.room.localParticipant.publishData(this.enc.encode(JSON.stringify(msg)), { reliable, topic: TOPIC, ...(to ? { destinationIdentities: to } : {}) }).catch(() => {});
   }
 
   /** Send our profile, hand and (if host) the mic holder to everyone. */
@@ -377,8 +380,10 @@ export class WorldSession {
   }
 
   /** Give our card to someone. Returns false if nobody is near. */
-  giveCard(to: string) {
-    this.send({ t: 'k', to }, true);
+  giveCard(to: string, linkedin?: string) {
+    const li = normaliseLinkedIn(linkedin ?? '');
+    // Only the person we hand it to receives it: our LinkedIn is never broadcast to the room.
+    this.send({ t: 'k', to, ...(li ? { li } : {}) }, true, [to]);
   }
 
   setHand(up: boolean) {
@@ -573,7 +578,8 @@ export class WorldSession {
       case 'k': {
         if (msg.to !== this.room.localParticipant.identity) return;
         const prof = this.profiles.get(p.identity) ?? { tag: '', contact: '' };
-        this.events.onCard?.({ id: p.identity, name: p.name || 'Guest', ...prof, at: Date.now() });
+        const linkedin = (typeof msg.li === 'string' && normaliseLinkedIn(msg.li.slice(0, 300))) || normaliseLinkedIn(prof.contact) || undefined;
+        this.events.onCard?.({ id: p.identity, name: p.name || 'Guest', ...prof, linkedin, at: Date.now() });
         break;
       }
       case 'r':

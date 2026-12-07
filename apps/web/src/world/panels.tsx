@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
+import { connectOnLinkedIn, linkedInLabel, linkedInNote, linkedInSent, markLinkedInSent } from '../linkedin';
 import type { Match } from './match';
 import type { Card } from './session';
 import type { Branding, PodId } from './venue';
@@ -364,6 +365,28 @@ export function PeoplePanel(props: {
   );
 }
 
+/**
+ * "Connect on LinkedIn": opens their profile in a new tab, where you press
+ * Connect yourself, with a short note on your clipboard to paste. LinkedIn
+ * offers no way for an app to send the request for you.
+ */
+export function LinkedInButton({ id, name, url, eventTitle, compact }: { id: string; name: string; url: string; eventTitle?: string; compact?: boolean }) {
+  const [state, setState] = useState<'idle' | 'copied' | 'opened'>(() => (linkedInSent().has(id) ? 'opened' : 'idle'));
+  const go = async () => {
+    const copied = await connectOnLinkedIn(url, linkedInNote(name, eventTitle));
+    markLinkedInSent(id, true);
+    setState(copied ? 'copied' : 'opened');
+  };
+  return (
+    <div className="li-row">
+      <button type="button" className={`btn btn-sm btn-linkedin${state !== 'idle' ? ' is-done' : ''}`} onClick={() => void go()} title={`Open ${name}'s LinkedIn profile to connect`}>
+        <span className="li-mark" aria-hidden>in</span> {state === 'idle' ? 'Connect on LinkedIn' : 'Opened on LinkedIn'}
+      </button>
+      {!compact && <span className="small muted">{state === 'copied' ? 'Note copied: paste it into “Add a note”.' : linkedInLabel(url)}</span>}
+    </div>
+  );
+}
+
 /** Business cards you've collected, with export. */
 export function CardsPanel({ cards, eventTitle, onClose }: { cards: Card[]; eventTitle: string; onClose: () => void }) {
   const download = (name: string, type: string, body: string) => {
@@ -378,14 +401,14 @@ export function CardsPanel({ cards, eventTitle, onClose }: { cards: Card[]; even
       .map((c) => {
         const esc = (v: string) => v.replace(/[\\,;]/g, (m) => `\\${m}`).replace(/\n/g, ' ');
         const email = /@/.test(c.contact) && !/\s/.test(c.contact) ? `EMAIL:${esc(c.contact)}\n` : '';
-        const url = /^https?:\/\//.test(c.contact) ? `URL:${esc(c.contact)}\n` : '';
+        const url = c.linkedin ? `URL;TYPE=LinkedIn:${esc(c.linkedin)}\n` : /^https?:\/\//.test(c.contact) ? `URL:${esc(c.contact)}\n` : '';
         const note = `NOTE:Met at ${esc(eventTitle)} on Mingle${c.tag ? `. Ask them about ${esc(c.tag)}` : ''}${!email && !url && c.contact ? `. ${esc(c.contact)}` : ''}\n`;
         return `BEGIN:VCARD\nVERSION:3.0\nFN:${esc(c.name)}\n${email}${url}${note}END:VCARD`;
       })
       .join('\n');
   const csv = () => {
     const q = (v: string) => `"${v.replace(/"/g, '""')}"`;
-    return ['Name,Contact,Ask me about,Met at,When', ...cards.map((c) => [c.name, c.contact, c.tag, eventTitle, new Date(c.at).toISOString()].map(q).join(','))].join('\n');
+    return ['Name,Contact,LinkedIn,Ask me about,Met at,When', ...cards.map((c) => [c.name, c.contact, c.linkedin ?? '', c.tag, eventTitle, new Date(c.at).toISOString()].map(q).join(','))].join('\n');
   };
   return (
     <aside className="host-panel world-panel" aria-label="Business cards">
@@ -399,6 +422,7 @@ export function CardsPanel({ cards, eventTitle, onClose }: { cards: Card[]; even
           <strong>{c.name}</strong>
           {c.tag && <div className="small muted">Ask me about {c.tag}</div>}
           {c.contact && <div className="small">{c.contact}</div>}
+          {c.linkedin && <LinkedInButton id={c.id} name={c.name} url={c.linkedin} eventTitle={eventTitle} />}
         </div>
       ))}
       {cards.length > 0 && (

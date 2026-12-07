@@ -46,6 +46,15 @@ describe('Mingle Passport', () => {
     expect((await client.get('/api/passport')).data.passport).toMatchObject({ goal: 'hire', pronouns: 'she/her' });
     expect((await new Client(ctx.app).get('/api/passport')).statusCode).toBe(401);
   });
+
+  it('keeps an optional LinkedIn profile, tidied to one form, and refuses other links', async () => {
+    const { client } = await signUp(ctx.app);
+    expect((await client.req('PUT', '/api/passport', { linkedin: 'uk.linkedin.com/in/ada-lovelace/?trk=public_profile' })).data.passport.linkedin).toBe('https://www.linkedin.com/in/ada-lovelace');
+    const bad = await client.req('PUT', '/api/passport', { linkedin: 'https://evil.example/in/ada' });
+    expect(bad.statusCode).toBe(400);
+    expect((await client.get('/api/passport')).data.passport.linkedin).toBe('https://www.linkedin.com/in/ada-lovelace');
+    expect((await client.req('PUT', '/api/passport', { linkedin: '' })).data.passport.linkedin).toBe('');
+  });
 });
 
 describe('connections book', () => {
@@ -75,6 +84,15 @@ describe('connections book', () => {
 
     expect((await host.client.req('PUT', `/api/connections/u_${ada.userId}/note`, { note: 'Follow up about the analytical engine' })).statusCode).toBe(200);
     expect((await host.client.get('/api/connections')).data.connections[0].note).toBe('Follow up about the analytical engine');
+
+    // LinkedIn travels on the card, tidied; a bad link is dropped but the card still lands.
+    await give(ada.client, aj.data.token, hj.data.identity, { ...card, linkedin: 'linkedin.com/in/ada-lovelace/' } as typeof card);
+    expect((await host.client.get('/api/connections')).data.connections[0].linkedin).toBe('https://www.linkedin.com/in/ada-lovelace');
+    expect((await give(ada.client, aj.data.token, hj.data.identity, { ...card, linkedin: 'javascript:alert(1)' } as typeof card)).statusCode).toBe(200);
+    expect((await host.client.get('/api/connections')).data.connections[0].linkedin).toBe('');
+    // A LinkedIn link typed into the contact line still gets a Connect button.
+    await give(ada.client, aj.data.token, hj.data.identity, { ...card, contact: 'https://www.linkedin.com/in/ada-l' });
+    expect((await host.client.get('/api/connections')).data.connections[0].linkedin).toBe('https://www.linkedin.com/in/ada-l');
 
     // Forget them.
     expect((await host.client.del(`/api/connections/u_${ada.userId}`)).statusCode).toBe(200);

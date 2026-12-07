@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { normaliseLinkedIn } from '../linkedin';
 import { AVATAR_COLORS, type AvatarLook, CASINGS, cleanLook, DEFAULT_LOOK, PROPS } from '../world/avatar';
 
 const KEY = 'mingle.avatarColor';
@@ -64,6 +66,8 @@ export interface ProfileInput {
   goal: string;
   /** Optional, shown on your card. */
   pronouns: string;
+  /** Optional LinkedIn profile, as typed. Only shared on a card you hand over. */
+  linkedin?: string;
   look: AvatarLook;
 }
 
@@ -71,9 +75,9 @@ export function savedProfile(): ProfileInput {
   try {
     const p = JSON.parse(localStorage.getItem(PROFILE_KEY) ?? '{}');
     const str = (v: unknown) => (typeof v === 'string' ? v : '');
-    return { tag: str(p.tag), contact: str(p.contact), goal: str(p.goal), pronouns: str(p.pronouns), look: cleanLook(p.look) };
+    return { tag: str(p.tag), contact: str(p.contact), goal: str(p.goal), pronouns: str(p.pronouns), linkedin: str(p.linkedin), look: cleanLook(p.look) };
   } catch {
-    return { tag: '', contact: '', goal: '', pronouns: '', look: DEFAULT_LOOK };
+    return { tag: '', contact: '', goal: '', pronouns: '', linkedin: '', look: DEFAULT_LOOK };
   }
 }
 
@@ -106,14 +110,53 @@ export function ProfileFields({ value, onChange }: { value: ProfileInput; onChan
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <label style={{ flex: 3, minWidth: 200 }}>
           Business card <span className="muted small">(optional)</span>
-          <input value={value.contact} maxLength={120} placeholder="Email or LinkedIn URL" onChange={(e) => set({ ...value, contact: e.target.value })} />
+          <input value={value.contact} maxLength={120} placeholder="Email, phone or website" onChange={(e) => set({ ...value, contact: e.target.value })} />
         </label>
         <label style={{ flex: 1, minWidth: 110 }}>
           Pronouns <span className="muted small">(optional)</span>
           <input value={value.pronouns ?? ''} maxLength={30} placeholder="e.g. she/her" onChange={(e) => set({ ...value, pronouns: e.target.value })} />
         </label>
       </div>
+      <LinkedInField value={value.linkedin ?? ''} onChange={(linkedin) => set({ ...value, linkedin })} />
     </>
+  );
+}
+
+/**
+ * Optional LinkedIn profile. Checked as you go and tidied when you leave the
+ * field, so a pasted share link with tracking junk becomes linkedin.com/in/you.
+ */
+function LinkedInField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  // A link saved earlier that no longer checks out is flagged straight away.
+  const [touched, setTouched] = useState(() => value.trim() !== '');
+  const url = normaliseLinkedIn(value);
+  const bad = url === null && touched;
+  return (
+    <label className="linkedin-field">
+      <span className="row" style={{ gap: '0.35rem' }}>
+        <span className="li-mark" aria-hidden>in</span> LinkedIn <span className="muted small">(optional, only on cards you hand over)</span>
+      </span>
+      <input
+        value={value}
+        maxLength={300}
+        inputMode="url"
+        autoComplete="url"
+        placeholder="linkedin.com/in/your-name"
+        aria-invalid={bad || undefined}
+        aria-describedby="linkedin-help"
+        className={bad ? 'input-bad' : undefined}
+        onChange={(e) => onChange(e.target.value)}
+        onBlur={() => {
+          setTouched(true);
+          if (url && url !== value) onChange(url);
+        }}
+      />
+      <span id="linkedin-help" className={`small ${bad ? 'field-error' : 'muted'}`}>
+        {bad
+          ? 'That isn’t a LinkedIn profile link. Open your profile on LinkedIn and copy the address, or type the part after linkedin.com/in/.'
+          : 'People you give your card to get a one-tap “Connect on LinkedIn” button.'}
+      </span>
+    </label>
   );
 }
 

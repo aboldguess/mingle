@@ -259,3 +259,15 @@ th { color: var(--muted); font-weight: 500; }
 .capacity-hint { display: block; margin-top: 0.2rem; }
 .locked-tool { font-size: 0.85rem; opacity: 0.85; }
 .addon-row { display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; align-items: center; }
+/* LinkedIn: optional field on the Passport, and "Connect on LinkedIn" on cards you were handed. */
+.li-mark { display: inline-grid; place-items: center; width: 1.15em; height: 1.15em; border-radius: 3px; background: #0a66c2; color: #fff; font: 700 0.78em/1 system-ui, sans-serif; letter-spacing: -0.02em; flex: none; }
+.li-mark-lg { width: 2rem; height: 2rem; font-size: 1.1rem; border-radius: 6px; }
+.li-row { display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.35rem; }
+.btn-linkedin { display: inline-flex; align-items: center; gap: 0.4rem; border-color: #0a66c2; color: #0a66c2; background: transparent; }
+.btn-linkedin:hover { background: color-mix(in srgb, #0a66c2 10%, transparent); }
+.btn-linkedin .li-mark { width: 1.2em; height: 1.2em; }
+.btn-linkedin.is-done { border-color: var(--border, #ccd); color: inherit; opacity: 0.85; }
+.linkedin-field { display: flex; flex-direction: column; gap: 0.25rem; }
+.input-bad { border-color: var(--danger) !important; outline-color: var(--danger) !important; background: color-mix(in srgb, var(--danger) 6%, transparent); }
+.field-error { color: var(--danger); }
+.li-followup { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; border-left: 4px solid #0a66c2; }

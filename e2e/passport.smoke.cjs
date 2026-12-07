@@ -60,10 +60,21 @@ async function linkFromLog(pattern, after) {
   await host.getByLabel(/Ask me about/).fill('community events');
   await host.getByLabel(/Here to/).fill('meet founders');
   await host.getByLabel(/Pronouns/).fill('she/her');
-  await host.getByLabel(/Business card/).fill('https://linkedin.com/in/hana');
+  await host.getByLabel(/Business card/).fill('hana@example.com');
+  // LinkedIn is optional, checked as you type and tidied when you leave the field.
+  await host.getByLabel(/LinkedIn/).fill('https://example.com/hana');
+  await host.getByLabel(/Pronouns/).click();
+  await host.waitForSelector('text=That isn’t a LinkedIn profile link');
+  check(true, 'a non-LinkedIn link is flagged on the Passport');
+  await host.locator('.linkedin-field').scrollIntoViewIfNeeded();
+  await host.screenshot({ path: `${SHOTS}/linkedin-passport-error.png` });
+  await host.getByLabel(/LinkedIn/).fill('uk.linkedin.com/in/hana-host/?trk=public_profile');
+  await host.getByLabel(/Pronouns/).click();
+  check((await host.getByLabel(/LinkedIn/).inputValue()) === 'https://www.linkedin.com/in/hana-host', 'LinkedIn link tidied to one form');
+  check(await host.isVisible('.passport-card :text("in/hana-host")'), 'LinkedIn shows on the Passport card preview');
   await host.waitForSelector('.sync-synced', { timeout: 10000 });
   await host.waitForTimeout(1200);
-  await host.screenshot({ path: `${SHOTS}/chunk2-passport.png` });
+  await host.screenshot({ path: `${SHOTS}/linkedin-passport.png` });
   check(true, 'Passport saves to the account');
 
   // ----- The organiser schedules an event with a public page -----
@@ -121,6 +132,9 @@ async function linkFromLog(pattern, after) {
   await guest.click('button:has-text("Name tag & card")');
   await guest.getByLabel(/Ask me about/).fill('robots');
   await guest.getByLabel(/Business card/).fill('gus@example.com');
+  await guest.getByLabel(/LinkedIn/).fill('gus-guest');
+  await guest.getByLabel(/Ask me about/).click();
+  await guest.screenshot({ path: `${SHOTS}/linkedin-prejoin.png` });
   await guest.click('button:has-text("Enter the venue")');
   await guest.waitForFunction(() => window.__mingleWorld, null, { timeout: 90000 });
   await guest.waitForFunction(() => window.__mingleWorld?.remoteIds().length > 0, null, { timeout: 30000 });
@@ -134,6 +148,14 @@ async function linkFromLog(pattern, after) {
   await host.waitForTimeout(800);
   await host.keyboard.press('KeyE');
   await guest.waitForSelector('.hud-btn:has-text("Cards 1")');
+  // The card arrives with a one-tap Connect on LinkedIn, sent only to the guest.
+  await guest.waitForSelector('button:has-text("Connect on LinkedIn")');
+  check(true, 'receiving a card offers Connect on LinkedIn');
+  await guest.click('.hud-btn:has-text("Cards 1")');
+  await guest.waitForSelector('.card-row:has-text("in/hana-host")');
+  check(true, 'cards panel links to their LinkedIn profile');
+  await guest.screenshot({ path: `${SHOTS}/linkedin-cards-panel.png` });
+  await guest.click('aside[aria-label="Business cards"] button[aria-label=Close]');
   await W(guest, (id) => window.__mingleWorld.teleportTo(id), hostId);
   await guest.waitForTimeout(800);
   await guest.keyboard.press('KeyE');
@@ -160,6 +182,9 @@ async function linkFromLog(pattern, after) {
   await guest2.waitForSelector('.book-card:has-text("Hana Host")');
   check(await guest2.isVisible('.book-card:has-text("swapped")'), 'guest’s connections book has the host, as a two-way swap');
   check(await guest2.isVisible('text=Ask me about community events'), 'the card shows what she wrote on her Passport');
+  check(await guest2.isVisible('.book-card button:has-text("Connect on LinkedIn")'), 'connections book has Connect on LinkedIn');
+  check(await guest2.isVisible('text=1 person you met is on LinkedIn and not connected yet'), 'connections book lists who to follow up on LinkedIn');
+  await guest2.screenshot({ path: `${SHOTS}/linkedin-connections.png` });
 
   // ----- Computer 2: the organiser signs in, same look and connections -----
   const host2 = await mk();
@@ -178,6 +203,7 @@ async function linkFromLog(pattern, after) {
   await host2.reload();
   await host2.waitForSelector('textarea.book-note');
   check((await host2.inputValue('textarea.book-note')) === 'Building robots. Intro to the hardware folk.', 'private notes are kept');
+  check(await host2.isVisible('.book-card:has-text("in/gus-guest")'), 'a guest’s LinkedIn reaches the host’s connections book');
   await host2.screenshot({ path: `${SHOTS}/chunk2-connections.png` });
 
   // A phone-sized event page.

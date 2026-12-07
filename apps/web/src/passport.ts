@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from './api';
+import { normaliseLinkedIn } from './linkedin';
 import { hasLocalProfile, type ProfileInput, saveColor, saveProfile, savedAvatarColor, savedProfile } from './components/AvatarColorPicker';
 import { useSession } from './session';
 import { AVATAR_COLORS, cleanLook } from './world/avatar';
@@ -11,9 +12,14 @@ export interface ServerPassport {
   goal: string;
   contact: string;
   pronouns: string;
+  linkedin?: string;
 }
 
-const toServer = (color: string, p: ProfileInput) => ({ color, look: p.look, tag: p.tag, goal: p.goal, contact: p.contact, pronouns: p.pronouns ?? '' });
+const toServer = (color: string, p: ProfileInput) => {
+  // A half-typed or wrong LinkedIn link stays in this browser until it checks out; the server keeps the last good one.
+  const linkedin = normaliseLinkedIn(p.linkedin ?? '');
+  return { color, look: p.look, tag: p.tag, goal: p.goal, contact: p.contact, pronouns: p.pronouns ?? '', ...(linkedin === null ? {} : { linkedin }) };
+};
 
 /**
  * Your Mingle Passport: avatar colour and look, name tag and card. Kept in this
@@ -47,7 +53,7 @@ export function usePassport() {
           if (live) setStatus('synced');
           return;
         }
-        const p: ProfileInput = { tag: passport.tag, goal: passport.goal, contact: passport.contact, pronouns: passport.pronouns, look: cleanLook(passport.look ?? undefined) };
+        const p: ProfileInput = { tag: passport.tag, goal: passport.goal, contact: passport.contact, pronouns: passport.pronouns, linkedin: passport.linkedin ?? '', look: cleanLook(passport.look ?? undefined) };
         const c = passport.color && AVATAR_COLORS.includes(passport.color) ? passport.color : latest.current.color;
         setProfileState(p);
         setColorState(c);

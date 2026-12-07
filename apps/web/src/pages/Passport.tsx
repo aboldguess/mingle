@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { AvatarColorPicker, LookFields, ProfileFields } from '../components/AvatarColorPicker';
 import { AvatarPreview } from '../components/AvatarPreview';
 import { TopBar } from '../components/TopBar';
+import { linkedInLabel, normaliseLinkedIn } from '../linkedin';
 import { usePassport } from '../passport';
 import { useSession } from '../session';
 
@@ -18,6 +19,7 @@ export function PassportPage() {
   const { me } = useSession();
   const { color, setColor, profile, setProfile, status, signedIn } = usePassport();
   const name = me?.user.name ?? 'You';
+  const linkedin = normaliseLinkedIn(profile.linkedin ?? '');
   return (
     <div className="page">
       <TopBar />
@@ -44,6 +46,11 @@ export function PassportPage() {
               {profile.tag && <div className="small">Ask me about <strong>{profile.tag}</strong></div>}
               {profile.goal && <div className="small">Here to <strong>{profile.goal}</strong></div>}
               {profile.contact && <div className="small muted">{profile.contact}</div>}
+              {linkedin && (
+                <div className="small li-row">
+                  <span className="li-mark" aria-hidden>in</span> {linkedInLabel(linkedin)}
+                </div>
+              )}
             </div>
           </div>
           <div className="card stack">
@@ -53,7 +60,7 @@ export function PassportPage() {
             <h2 style={{ margin: '0.5rem 0 0' }}>Name tag and card</h2>
             <ProfileFields value={profile} onChange={setProfile} />
             <p className="small muted" style={{ margin: 0 }}>
-              Your card is only shared when you hand it to someone (stand next to them and press <kbd>E</kbd>). Your webcam framing is set on the way into each event.
+              Your card, including your LinkedIn, is only shared with the person you hand it to (stand next to them and press <kbd>E</kbd>). It never shows on your name tag. Your webcam framing is set on the way into each event.
             </p>
           </div>
         </div>
