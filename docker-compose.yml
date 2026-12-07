@@ -40,7 +40,11 @@ services:
 
   app:
     logging: *logging
-    build: .
+    build:
+      context: .
+      args:
+        # 0 skips LibreOffice (PowerPoint to PDF): a smaller, faster build. "./mingle up --no-office" sets it.
+        WITH_OFFICE: ${MINGLE_WITH_OFFICE:-1}
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }

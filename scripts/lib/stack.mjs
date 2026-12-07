@@ -19,6 +19,7 @@ import {
   log,
   readSettings,
   run,
+  SELF,
   sleep,
   which,
   writeSettings,
@@ -182,7 +183,7 @@ export async function planStack(flags, settings, { ownPorts = new Set(), lanIps 
     livekitUrl = settings.MINGLE_LIVEKIT_URL;
     key = settings.MINGLE_LIVEKIT_API_KEY;
     secret = settings.MINGLE_LIVEKIT_API_SECRET;
-    if (!livekitUrl || !key || !secret) throw new UserError('LiveKit Cloud is selected but not configured. Run: mingle livekit cloud');
+    if (!livekitUrl || !key || !secret) throw new UserError(`LiveKit Cloud is selected but not configured. Run: ${SELF} livekit cloud`);
     livekitApiUrl = toHttp(livekitUrl);
   } else {
     key = settings.MINGLE_LIVEKIT_API_KEY ?? 'mingle';
@@ -193,7 +194,7 @@ export async function planStack(flags, settings, { ownPorts = new Set(), lanIps 
     if (publicUrl.startsWith('https://') && livekitUrl.startsWith('ws://')) {
       warnings.push(
         `The app is public at ${publicUrl} but video signalling is ${livekitUrl}, which remote browsers cannot reach. ` +
-          'Run "mingle tunnel setup" again and add a video hostname, or switch to LiveKit Cloud with "mingle livekit cloud".',
+          `Run "${SELF} tunnel setup" again and add a video hostname, or switch to LiveKit Cloud with "${SELF} livekit cloud".`,
       );
     }
   }
@@ -204,7 +205,7 @@ export async function planStack(flags, settings, { ownPorts = new Set(), lanIps 
   if (media?.useExternalIp) {
     warnings.push(
       `Remote video needs your router to forward TCP ${tcpPort} and UDP ${udpPort} to this machine ` +
-        '(a Cloudflare tunnel cannot carry WebRTC media). No router access or CGNAT? Use "mingle livekit cloud".',
+        `(a Cloudflare tunnel cannot carry WebRTC media). No router access or CGNAT? Use "${SELF} livekit cloud".`,
     );
   }
   if (mode === 'localhost' && !externalLivekit && publicUrl.startsWith('https://')) {
@@ -276,10 +277,108 @@ function banner(plan, extra = []) {
   if (plan.mode === 'lan') lines.push(`  LAN only:    other devices need HTTPS for cameras (Chrome allows http://${plan.lanIp} via chrome://flags "insecure origins"), or use a tunnel`);
   if (plan.mode === 'internet' && !plan.publicUrl.startsWith('https://')) {
     const ip = lanAddresses()[0];
-    if (ip) lines.push(`  Listening on all interfaces (e.g. http://${ip}:${plan.port}). For other people, add HTTPS: mingle tunnel setup`);
+    if (ip) lines.push(`  Listening on all interfaces (e.g. http://${ip}:${plan.port}). For other people, add HTTPS: ${SELF} tunnel setup`);
   }
   lines.push(`  Exposure:    ${plan.mode}${plan.tunnel ? ' + Cloudflare tunnel' : ''}`, `  Video:       ${plan.externalLivekit ? 'LiveKit Cloud ' : ''}${plan.livekitUrl}`, ...extra);
   console.log(`\n${lines.join('\n')}\n`);
+}
+
+/** Signs in build output that Docker could not reach the internet (rather than a real code or package error). */
+const NETWORK_SIGNS = [
+  /DNS: transient error/i,
+  /temporary error \(try again later\)/i,
+  /fetching https?:\/\/\S+APKINDEX\S*: /i,
+  /Could not resolve host/i,
+  /\bEAI_AGAIN\b/,
+  /getaddrinfo ENOTFOUND/i,
+  /network is unreachable/i,
+  /TLS handshake timeout/i,
+  /dial tcp: lookup /i,
+  /Could not download LibreOffice/,
+];
+
+/** True when a failed build looks like a network or DNS problem inside Docker. */
+export function looksLikeNetworkFailure(output) {
+  return NETWORK_SIGNS.some((re) => re.test(output));
+}
+
+/** Whether to build with LibreOffice: --office / --no-office (remembered), else settings, else yes. */
+export function resolveOffice(flags, settings = {}) {
+  if (flags.office === true) return true;
+  if (flags.office === false) return false;
+  return settings.MINGLE_OFFICE !== '0';
+}
+
+/** Explain a build that failed because Docker could not reach the internet, in plain English. */
+export function networkHelp({ office }) {
+  const lines = [
+    "The build failed because Docker couldn't look up or reach a download server (the \"DNS: transient",
+    'error" and the long list of "no such package" lines both mean that; nothing is wrong with Mingle).',
+    'It was tried 3 times. To get running now:',
+  ];
+  if (office) {
+    lines.push(
+      `  ${c.bold(`${SELF} up --no-office`)}   skips LibreOffice, the biggest download. PDF slides still work;`,
+      '  PowerPoint files need exporting as PDF first. Turn it back on later with --office.',
+    );
+  } else {
+    lines.push(`  Run ${SELF} up again in a minute.`);
+  }
+  lines.push(
+    '',
+    'To fix it properly, first check whether Docker can look up addresses at all:',
+    `  ${c.bold('docker run --rm alpine nslookup cdn.alpinelinux.org')}`,
+    'If that prints addresses, the package server was just having a bad moment: try again later.',
+    'If it errors or hangs, try these, re-running the check after each:',
+    '  1. Quit Docker Desktop (whale icon in the menu bar > Quit) and open it again.',
+    '  2. Turn off any VPN, iCloud Private Relay, or ad-blocking / custom DNS app or profile.',
+    '  3. Docker Desktop > Settings > Docker Engine: add  "dns": ["1.1.1.1", "8.8.8.8"]  then Apply & restart.',
+    "  4. Your router's DNS or IPv6 may be the problem: restart the router, or set this machine's DNS",
+    '     to 1.1.1.1 (System Settings > Network > your connection > Details > DNS).',
+  );
+  return lines.join('\n');
+}
+
+/** Run a command, showing its output live while keeping the last part of it to look at afterwards. */
+function runCapturing(cmd, args, opts) {
+  return new Promise((resolve) => {
+    let tail = '';
+    const keep = (chunk, stream) => {
+      stream.write(chunk);
+      tail = (tail + chunk.toString()).slice(-200000);
+    };
+    const child = spawn(cmd, args, { cwd: REPO_ROOT, ...opts, stdio: ['inherit', 'pipe', 'pipe'] });
+    child.stdout.on('data', (d) => keep(d, process.stdout));
+    child.stderr.on('data', (d) => keep(d, process.stderr));
+    child.on('error', (err) => resolve({ code: 127, output: err.message }));
+    child.on('close', (code, signal) => resolve({ code: code ?? (signal ? 130 : 1), output: tail }));
+  });
+}
+
+/**
+ * Build the app image, retrying when the failure looks like a network blip (a fresh Docker Desktop
+ * often has flaky DNS for its first few minutes). Other failures stop straight away.
+ */
+export async function buildImage(compose, env, { office, attempts = 3, runner = runCapturing, wait = sleep } = {}) {
+  for (let i = 1; i <= attempts; i++) {
+    const { code, output } = await runner(compose[0], [...compose[1], ...composeArgs(['build', 'app'])], { env });
+    if (code === 0) return 0;
+    if (code === 130) return code;
+    if (!looksLikeNetworkFailure(output)) {
+      log.error('Building Mingle failed (see the messages above).');
+      return code;
+    }
+    if (i < attempts) {
+      const secs = 10 * i;
+      log.warn(`Docker couldn't reach the internet during the build (often a short DNS hiccup). Trying again in ${secs}s (attempt ${i + 1} of ${attempts})…`);
+      await wait(secs * 1000);
+    } else {
+      console.error('');
+      log.error(networkHelp({ office }));
+      return code;
+    }
+  }
+  return 1;
 }
 
 /** mingle up */
@@ -288,6 +387,17 @@ export async function up(flags) {
   await waitForDocker(Number(flags.waitDocker ?? 120));
   const compose = composeCommand();
   if (!compose) throw new UserError('Docker Compose is missing. Update Docker Desktop, or install the docker compose plugin.');
+
+  // --no-office / --office are remembered, so later starts (and the login service) build the same way.
+  const office = resolveOffice(flags, settings);
+  if (flags.office !== undefined && (settings.MINGLE_OFFICE !== '0') !== office) {
+    settings = writeSettings({ MINGLE_OFFICE: office ? null : '0' });
+    log.info(
+      office
+        ? 'PowerPoint support is back on (LibreOffice is included in the build).'
+        : `Building without PowerPoint support: PDF slides still work. Turn it back on any time with: ${SELF} up --office`,
+    );
+  }
 
   if (!settings.MINGLE_LIVEKIT_API_SECRET && (settings.MINGLE_LIVEKIT ?? 'local') === 'local') {
     // Never expose LiveKit with the well-known dev secret from the repository.
@@ -322,24 +432,36 @@ export async function up(flags) {
     );
   }
 
+  // Extra settings such as STRIPE_* keys pass straight through to compose.
+  const passthrough = Object.fromEntries(Object.entries(settings).filter(([k]) => !k.startsWith('MINGLE_')));
+  const env = { ...process.env, ...passthrough, ...plan.env, MINGLE_WITH_OFFICE: office ? '1' : '0' };
+
+  // Build the image on its own first, so a network blip during the build can be retried and explained.
+  if (flags.build !== false) {
+    log.step(`Building Mingle${office ? '' : ' (without PowerPoint support)'}. The first time takes a few minutes…`);
+    const built = await buildImage(compose, env, { office });
+    if (built !== 0) {
+      for (const ch of children) ch.stop?.();
+      return built;
+    }
+  }
+
   if (plan.tunnel === 'named') {
     const t = startNamedTunnel({ settings, plan, detach: Boolean(flags.detach), logDir: ensureDir(path.join(STATE_DIR, 'logs')) });
     if (t) children.push(t);
   }
 
   const services = plan.externalLivekit ? ['postgres', 'app'] : [];
-  const upArgs = ['up', ...(flags.build === false ? [] : ['--build']), ...(flags.detach ? ['-d'] : []), '--remove-orphans', ...services];
-  // Extra settings such as STRIPE_* keys pass straight through to compose.
-  const passthrough = Object.fromEntries(Object.entries(settings).filter(([k]) => !k.startsWith('MINGLE_')));
-  const env = { ...process.env, ...passthrough, ...plan.env };
+  // --no-build after our own build: compose must not try again. Plain --no-build still builds a missing image.
+  const upArgs = ['up', ...(flags.build === false ? [] : ['--no-build']), ...(flags.detach ? ['-d'] : []), '--remove-orphans', ...services];
   log.step(`Starting Mingle (${plan.mode}) on port ${plan.port}…`);
 
   if (flags.detach) {
     const code = await run(compose[0], [...compose[1], ...composeArgs(upArgs)], { env });
     if (code !== 0) return code;
     const ready = await waitForReady(`http://${plan.local}:${plan.port}/readyz`, 180000, () => true);
-    if (ready) banner(plan, ['  Stop with:   mingle down']);
-    else log.warn('Mingle started but is not answering yet. See: mingle logs');
+    if (ready) banner(plan, [`  Stop with:   ${SELF} down`]);
+    else log.warn(`Mingle started but is not answering yet. See: ${SELF} logs`);
     return 0;
   }
 
@@ -389,6 +511,6 @@ export async function status() {
   console.log();
   if (settings.MINGLE_HOSTNAME) log.info(`Tunnel hostname: https://${settings.MINGLE_HOSTNAME}${settings.MINGLE_RTC_HOSTNAME ? `  (video: wss://${settings.MINGLE_RTC_HOSTNAME})` : ''}`);
   log.info(`Video server: ${(settings.MINGLE_LIVEKIT ?? 'local') === 'external' ? `LiveKit Cloud ${settings.MINGLE_LIVEKIT_URL}` : 'local LiveKit container'}`);
-  if (ports.size === 0) log.info('Mingle is not running. Start it with: mingle up');
+  if (ports.size === 0) log.info(`Mingle is not running. Start it with: ${SELF} up`);
   return 0;
 }

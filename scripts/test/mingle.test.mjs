@@ -164,3 +164,68 @@ test('alerts: same body shapes as the server', async () => {
   assert.equal(alertRequest('https://ntfy.sh/t', 'T', 'hello').body, 'hello');
   assert.deepEqual(JSON.parse(alertRequest('https://hooks.slack.com/x', 'T', 'hi').body), { text: '*Mingle*: hi' });
 });
+
+test('build: a DNS failure inside Docker is recognised, a code error is not', async () => {
+  const { looksLikeNetworkFailure } = await import('../lib/stack.mjs');
+  // Exactly what a fresh Docker Desktop on a Mac mini printed.
+  const apk = [
+    '5.212 WARNING: fetching https://cdn.alpinelinux.org/v3.25/main/aarch64/APKINDEX.tar.gz: DNS: transient error (try again later)',
+    '5.651 ERROR: unable to select packages:',
+    '5.651   font-liberation (no such package):',
+  ].join('\n');
+  assert.equal(looksLikeNetworkFailure(apk), true);
+  assert.equal(looksLikeNetworkFailure('npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/x failed'), true);
+  assert.equal(looksLikeNetworkFailure('src/index.ts(3,1): error TS2304: Cannot find name foo'), false);
+  assert.equal(looksLikeNetworkFailure('ERROR: unable to select packages:\n  nope (no such package):'), false);
+});
+
+test('build: --no-office / --office override the remembered setting', async () => {
+  const { resolveOffice } = await import('../lib/stack.mjs');
+  assert.equal(resolveOffice({}, {}), true);
+  assert.equal(resolveOffice({}, { MINGLE_OFFICE: '0' }), false);
+  assert.equal(resolveOffice({ office: false }, {}), false);
+  assert.equal(resolveOffice({ office: true }, { MINGLE_OFFICE: '0' }), true);
+  assert.deepEqual(parseArgs(['up', '--no-office'], { booleans: ['office'] }).flags, { office: false });
+});
+
+test('build: retries network blips, stops at once on real errors, and explains', async () => {
+  const { buildImage } = await import('../lib/stack.mjs');
+  const compose = ['docker', ['compose']];
+  const quiet = (fn) => async (...a) => {
+    const [e, w] = [console.error, console.warn];
+    const said = [];
+    console.error = console.warn = (m = '') => said.push(String(m));
+    try {
+      return { code: await fn(...a), said: said.join('\n') };
+    } finally {
+      [console.error, console.warn] = [e, w];
+    }
+  };
+  const runnerFrom = (results) => {
+    const calls = [];
+    return { calls, runner: async (cmd, args, opts) => (calls.push({ args, opts }), results[calls.length - 1]) };
+  };
+  const dns = { code: 1, output: 'fetching https://cdn.alpinelinux.org/v3.25/main/aarch64/APKINDEX.tar.gz: DNS: transient error (try again later)' };
+
+  let r = runnerFrom([dns, { code: 0, output: '' }]);
+  let out = await quiet(buildImage)(compose, { MINGLE_WITH_OFFICE: '1' }, { office: true, runner: r.runner, wait: async () => {} });
+  assert.equal(out.code, 0);
+  assert.equal(r.calls.length, 2);
+  assert.deepEqual(r.calls[0].args.slice(-2), ['build', 'app']);
+
+  r = runnerFrom([dns, dns, dns]);
+  out = await quiet(buildImage)(compose, {}, { office: true, runner: r.runner, wait: async () => {} });
+  assert.equal(out.code, 1);
+  assert.equal(r.calls.length, 3);
+  assert.match(out.said, /couldn't reach the internet/);
+  assert.match(out.said, /--no-office/);
+
+  r = runnerFrom([dns, dns, dns]);
+  out = await quiet(buildImage)(compose, {}, { office: false, runner: r.runner, wait: async () => {} });
+  assert.doesNotMatch(out.said, /--no-office/);
+
+  r = runnerFrom([{ code: 2, output: 'error TS2304' }]);
+  out = await quiet(buildImage)(compose, {}, { office: true, runner: r.runner, wait: async () => {} });
+  assert.equal(out.code, 2);
+  assert.equal(r.calls.length, 1);
+});

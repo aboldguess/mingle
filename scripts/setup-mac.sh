@@ -124,8 +124,10 @@ fi
 
 bold "Next steps"
 cat <<TXT
-  Run these from the Mingle folder (cd "$REPO"):
+  First go to the Mingle folder (the ./mingle commands only work from there):
+    cd "$REPO"
 
+  Then:
   ./mingle up                 start Mingle (internet by default; --lan or --localhost to narrow it)
   ./mingle tunnel setup       give it an https address on your domain via Cloudflare Zero Trust
   ./mingle service install    start it automatically at login

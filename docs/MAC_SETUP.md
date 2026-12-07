@@ -98,6 +98,7 @@ Useful options:
 | `./mingle up --localhost` | Only this Mac |
 | `./mingle up --port 4000` | Start on a port of your choice |
 | `./mingle up --quick-tunnel` | Instant temporary `https://…trycloudflare.com` link to share, no account |
+| `./mingle up --no-office` | Build without PowerPoint support: smaller and faster, PDF slides still work (`--office` undoes it) |
 | Ctrl+C, or `./mingle down` | Stop Mingle (your data is kept) |
 | `./mingle doctor` | Check everything again |
 | `./mingle help` | Every command |
@@ -175,6 +176,41 @@ Apple's command line tools aren't installed: run `xcode-select --install` and cl
 
 **`brew: command not found`** after the script installed Homebrew
 Close Terminal and open a new window (the new window picks up Homebrew), then run the script again.
+
+**`zsh: no such file or directory: ./mingle`**
+You're inside the `scripts` folder (the prompt ends in `scripts %`). Go up one level, then try again:
+`cd ..` (with a space between `cd` and `..`), then `./mingle up`. The `./mingle` commands only work
+from the main `mingle` folder, where `pwd` ends in `/mingle`.
+
+**`./mingle up` stops with `DNS: transient error (try again later)` and pages of `no such package`**
+Docker couldn't look up Alpine's package server while building Mingle, so every package looked
+missing. Nothing is wrong with Mingle. `./mingle up` already tries three times; if it still fails,
+get running straight away without PowerPoint support (the biggest download), which `./mingle` then
+remembers:
+
+```bash
+./mingle up --no-office
+```
+
+PDF slides still work; export PowerPoint decks as PDF first. To find the real cause, check whether
+Docker can look up addresses at all:
+
+```bash
+docker run --rm alpine nslookup cdn.alpinelinux.org
+```
+
+If that prints addresses, the package server was having a bad moment: try `./mingle up --office`
+later. If it errors, try these one at a time, running the check again after each:
+
+1. Quit Docker Desktop (whale icon in the menu bar > **Quit**), open it again and wait for it to say
+   it's running.
+2. Turn off any VPN, **iCloud Private Relay**, or ad-blocking / custom DNS app or profile.
+3. Docker Desktop > **Settings > Docker Engine**: add `"dns": ["1.1.1.1", "8.8.8.8"],` inside the
+   `{ }`, then click **Apply & restart**.
+4. Your router's DNS or IPv6 may be the problem: restart the router, or set the Mac's DNS to
+   `1.1.1.1` in **System Settings > Network >** your connection **> Details > DNS**.
+
+Once the check works, `./mingle up --office` puts PowerPoint support back.
 
 **`Docker is not running`**
 Open **Docker Desktop** from Applications, wait for the whale icon in the menu bar to stop animating,

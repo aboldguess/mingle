@@ -31,6 +31,9 @@ export const log = {
 
 export class UserError extends Error {}
 
+/** How to type the host tool on this system, for messages: ./mingle (macOS, Linux) or .\\mingle (Windows). */
+export const SELF = process.platform === 'win32' ? '.\\mingle' : './mingle';
+
 /**
  * Parse argv into { _: positional[], flags }. Supports --flag, --no-flag, --key value, --key=value
  * and short aliases. Flags listed in `booleans` never consume the next argument.

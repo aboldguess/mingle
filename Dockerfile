@@ -12,9 +12,20 @@ RUN npm run build && npm prune --omit=dev
 FROM node:22-alpine AS runtime
 ENV NODE_ENV=production
 # LibreOffice turns uploaded PowerPoint decks into PDFs for the big screen.
-# Build with --build-arg WITH_OFFICE=0 for a much smaller image (PDF uploads still work).
+# Build with --build-arg WITH_OFFICE=0 (or "./mingle up --no-office") for a much smaller image;
+# PDF uploads still work. The download is retried because a brief DNS or network hiccup inside
+# Docker (common right after installing Docker Desktop) otherwise fails the whole build.
 ARG WITH_OFFICE=1
-RUN if [ "$WITH_OFFICE" = "1" ]; then apk add --no-cache libreoffice-impress font-liberation ttf-dejavu; fi
+RUN if [ "$WITH_OFFICE" = "1" ]; then \
+      for i in 1 2 3 4 5; do \
+        apk add --no-cache libreoffice-impress font-liberation ttf-dejavu && exit 0; \
+        [ "$i" = 5 ] && break; \
+        echo "Downloading LibreOffice failed (try $i of 5), probably a network hiccup. Retrying in $((i * 5))s..."; \
+        sleep $((i * 5)); \
+      done; \
+      echo "Could not download LibreOffice from the Alpine package servers. Check this machine's internet and Docker's DNS, or build without it: ./mingle up --no-office"; \
+      exit 1; \
+    fi
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules node_modules

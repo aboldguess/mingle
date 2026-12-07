@@ -189,6 +189,7 @@ refused if they rejoin that event; signed-in people by account, guests by a cook
 | `--no-tunnel` | Do not start the configured Cloudflare tunnel this time. |
 | `--public-url https://…` | The address people use, if you run your own reverse proxy instead of Cloudflare. |
 | `--no-build` | Start without rebuilding the image. |
+| `--no-office` | Build without LibreOffice (PowerPoint to PDF conversion): a much smaller image and faster build; PDF slides still work. Remembered in `.mingle/settings.env`; `--office` turns it back on. |
 
 Other commands: `mingle down`, `mingle status`, `mingle logs`, `mingle doctor`,
 `mingle service install|uninstall|status`, `mingle livekit cloud|local`, and the Cloudflare commands
@@ -206,5 +207,7 @@ in [CLOUDFLARE.md](CLOUDFLARE.md).
 - **Data** lives in the `pgdata` Docker volume and survives `mingle down` and upgrades.
 - **Upgrading:** `git pull && ./mingle up` rebuilds the image.
 - **PowerPoint uploads** need LibreOffice, which is in the image. On a Pi you can save a lot of disk
-  and build time by building with `docker build --build-arg WITH_OFFICE=0 -t mingle-app .` and then
-  `./mingle up --no-build` (PDF slides still work).
+  and build time with `./mingle up --no-office` (PDF slides still work).
+- **Build fails with `DNS: transient error` or `no such package`?** Docker couldn't reach the package
+  servers. `mingle up` retries three times and then explains what to check; `./mingle up --no-office`
+  skips the biggest download. Details in [MAC_SETUP.md](MAC_SETUP.md#common-errors).

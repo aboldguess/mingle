@@ -23,6 +23,8 @@ ${c.bold('Run')}
       --no-tunnel                Do not start the configured Cloudflare tunnel
       --public-url <url>         The address people use, if you put your own proxy in front
       --no-build                 Skip rebuilding the image
+      --no-office                Build without PowerPoint support (LibreOffice): smaller and faster,
+                                 PDF slides still work. Remembered; --office turns it back on
   mingle down                    Stop everything (data is kept)
   mingle status                  What is running and where
   mingle logs [--tail n]         Follow the logs
@@ -61,7 +63,7 @@ ${c.bold('Start automatically')}
 Settings live in .mingle/settings.env (git-ignored).
 `;
 
-const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
+const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'office', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
 
 async function doctor() {
   let ok = true;
