@@ -302,7 +302,7 @@ export function looksLikeNetworkFailure(output) {
   return NETWORK_SIGNS.some((re) => re.test(output));
 }
 
-/** Whether to build with LibreOffice: --office / --no-office (remembered), else settings, else yes. */
+/** Whether PowerPoint support (the office service) is on: --office / --no-office (remembered), else settings, else yes. */
 export function resolveOffice(flags, settings = {}) {
   if (flags.office === true) return true;
   if (flags.office === false) return false;
@@ -318,8 +318,9 @@ export function networkHelp({ office }) {
   ];
   if (office) {
     lines.push(
-      `  ${c.bold(`${SELF} up --no-office`)}   skips LibreOffice, the biggest download. PDF slides still work;`,
-      '  PowerPoint files need exporting as PDF first. Turn it back on later with --office.',
+      '  This build bakes LibreOffice into the image (MINGLE_WITH_OFFICE=1), the biggest download. That is',
+      `  not needed: remove MINGLE_WITH_OFFICE and run ${c.bold(`${SELF} up`)}. PowerPoint still works, through the`,
+      '  ready-made office image.',
     );
   } else {
     lines.push(`  Run ${SELF} up again in a minute.`);
@@ -393,6 +394,38 @@ export async function buildImage(compose, env, { office, attempts = 3, runner = 
   return 1;
 }
 
+const OFFICE_IMAGE_HELP = [
+  "Couldn't download the PowerPoint converter (the office image), so Mingle is starting without it.",
+  'PDF slides work; PowerPoint uploads ask people to export a PDF instead. To get it back:',
+  `  run ${SELF} up again in a few minutes (Docker Hub may have been busy),`,
+  `  and if it keeps failing, check this machine's internet and run: ${SELF} doctor`,
+].join('\n');
+
+/**
+ * Download the office image (LibreOffice for PowerPoint decks) before starting, retrying network
+ * blips. Returns false when it couldn't be fetched: Mingle then starts without PowerPoint support
+ * rather than not at all.
+ */
+export async function pullOffice(compose, env, { attempts = 3, runner = runCapturing, wait = sleep } = {}) {
+  for (let i = 1; i <= attempts; i++) {
+    const { code } = await runner(compose[0], [...compose[1], ...composeArgs(['pull', 'office'])], { env });
+    if (code === 0) return true;
+    if (code === 130) return false;
+    if (i < attempts) {
+      const secs = 10 * i;
+      log.warn(`Downloading the PowerPoint converter failed. Trying again in ${secs}s (attempt ${i + 1} of ${attempts})…`);
+      await wait(secs * 1000);
+    }
+  }
+  log.warn(OFFICE_IMAGE_HELP);
+  return false;
+}
+
+/** Which compose services `mingle up` starts. */
+export function servicesFor({ externalLivekit, office }) {
+  return ['postgres', ...(externalLivekit ? [] : ['livekit']), ...(office ? ['office'] : []), 'app'];
+}
+
 /** mingle up */
 export async function up(flags) {
   let settings = readSettings();
@@ -400,14 +433,14 @@ export async function up(flags) {
   const compose = composeCommand();
   if (!compose) throw new UserError('Docker Compose is missing. Update Docker Desktop, or install the docker compose plugin.');
 
-  // --no-office / --office are remembered, so later starts (and the login service) build the same way.
+  // --no-office / --office are remembered, so later starts (and the login service) do the same.
   const office = resolveOffice(flags, settings);
   if (flags.office !== undefined && (settings.MINGLE_OFFICE !== '0') !== office) {
     settings = writeSettings({ MINGLE_OFFICE: office ? null : '0' });
     log.info(
       office
-        ? 'PowerPoint support is back on (LibreOffice is included in the build).'
-        : `Building without PowerPoint support: PDF slides still work. Turn it back on any time with: ${SELF} up --office`,
+        ? 'PowerPoint support is back on.'
+        : `Starting without PowerPoint support: PDF slides still work. Turn it back on any time with: ${SELF} up --office`,
     );
   }
 
@@ -446,16 +479,28 @@ export async function up(flags) {
 
   // Extra settings such as STRIPE_* keys pass straight through to compose.
   const passthrough = Object.fromEntries(Object.entries(settings).filter(([k]) => !k.startsWith('MINGLE_')));
-  const env = { ...process.env, ...passthrough, ...plan.env, MINGLE_WITH_OFFICE: office ? '1' : '0' };
+  const env = { ...process.env, ...passthrough, ...plan.env };
 
   // Build the image on its own first, so a network blip during the build can be retried and explained.
   if (flags.build !== false) {
-    log.step(`Building Mingle${office ? '' : ' (without PowerPoint support)'}. The first time takes a few minutes…`);
-    const built = await buildImage(compose, env, { office });
+    log.step('Building Mingle. The first time takes a few minutes…');
+    const built = await buildImage(compose, env, { office: env.MINGLE_WITH_OFFICE === '1' });
     if (built !== 0) {
       for (const ch of children) ch.stop?.();
       return built;
     }
+  }
+
+  // PowerPoint support: the office container, fetched as a ready-made image.
+  let officeOn = office;
+  if (office) {
+    log.step('Getting the PowerPoint converter ready (a one-off download of about 1 GB the first time)…');
+    officeOn = await pullOffice(compose, env);
+  }
+  if (!officeOn) {
+    env.MINGLE_OFFICE_URL = '';
+    // Stop a converter left running from an earlier start.
+    capture(compose[0], [...compose[1], ...composeArgs(['rm', '--stop', '--force', 'office'])], { env });
   }
 
   if (plan.tunnel === 'named') {
@@ -463,7 +508,7 @@ export async function up(flags) {
     if (t) children.push(t);
   }
 
-  const services = plan.externalLivekit ? ['postgres', 'app'] : [];
+  const services = servicesFor({ externalLivekit: plan.externalLivekit, office: officeOn });
   // --no-build after our own build: compose must not try again. Plain --no-build still builds a missing image.
   const upArgs = ['up', ...(flags.build === false ? [] : ['--no-build']), ...(flags.detach ? ['-d'] : []), '--remove-orphans', ...services];
   log.step(`Starting Mingle (${plan.mode}) on port ${plan.port}…`);

@@ -218,14 +218,55 @@ test('build: retries network blips, stops at once on real errors, and explains',
   assert.equal(out.code, 1);
   assert.equal(r.calls.length, 3);
   assert.match(out.said, /couldn't reach the internet/);
-  assert.match(out.said, /--no-office/);
+  // Only a build that bakes LibreOffice in is told it doesn't need to.
+  assert.match(out.said, /remove MINGLE_WITH_OFFICE/);
 
   r = runnerFrom([dns, dns, dns]);
   out = await quiet(buildImage)(compose, {}, { office: false, runner: r.runner, wait: async () => {} });
-  assert.doesNotMatch(out.said, /--no-office/);
+  assert.doesNotMatch(out.said, /MINGLE_WITH_OFFICE/);
 
   r = runnerFrom([{ code: 2, output: 'error TS2304' }]);
   out = await quiet(buildImage)(compose, {}, { office: true, runner: r.runner, wait: async () => {} });
   assert.equal(out.code, 2);
   assert.equal(r.calls.length, 1);
+});
+
+test('office: pulled with retries, and Mingle starts without it rather than not at all', async () => {
+  const { pullOffice, servicesFor } = await import('../lib/stack.mjs');
+  const compose = ['docker', ['compose']];
+  const warn = console.warn;
+  const said = [];
+  console.warn = (m = '') => said.push(String(m));
+  try {
+    let calls = [];
+    const runner = (codes) => async (cmd, args) => (calls.push(args), { code: codes[calls.length - 1], output: '' });
+    assert.equal(await pullOffice(compose, {}, { runner: runner([1, 0]), wait: async () => {} }), true);
+    assert.deepEqual(calls[0].slice(-2), ['pull', 'office']);
+    calls = [];
+    assert.equal(await pullOffice(compose, {}, { runner: runner([1, 1, 1]), wait: async () => {} }), false);
+    assert.equal(calls.length, 3);
+    assert.match(said.join('\n'), /starting without it/);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(servicesFor({ externalLivekit: false, office: true }), ['postgres', 'livekit', 'office', 'app']);
+  assert.deepEqual(servicesFor({ externalLivekit: true, office: false }), ['postgres', 'app']);
+});
+
+test('office: doctor explains how to get PowerPoint uploads back', async () => {
+  const { officeCheck } = await import('../lib/ops.mjs');
+  const answer = (body) => async () => ({ ok: true, json: async () => body });
+  assert.deepEqual(await officeCheck({}, answer({ powerpoint: true, via: 'office-service' })), { ok: true, text: 'PowerPoint uploads: working' });
+  let r = await officeCheck({}, answer({ powerpoint: false, reason: 'off' }));
+  assert.equal(r.ok, false);
+  assert.match(r.text, /--office/);
+  r = await officeCheck({}, answer({ powerpoint: false, reason: 'down' }));
+  assert.match(r.text, /isn't answering/);
+  r = await officeCheck({ MINGLE_OFFICE: '0' }, answer({}));
+  assert.equal(r.ok, true);
+  assert.match(r.text, /off \(PDF slides only\)/);
+  r = await officeCheck({}, async () => {
+    throw new Error('ECONNREFUSED');
+  });
+  assert.match(r.text, /not running/);
 });

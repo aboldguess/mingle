@@ -98,7 +98,7 @@ Useful options:
 | `./mingle up --localhost` | Only this Mac |
 | `./mingle up --port 4000` | Start on a port of your choice |
 | `./mingle up --quick-tunnel` | Instant temporary `https://…trycloudflare.com` link to share, no account |
-| `./mingle up --no-office` | Build without PowerPoint support: smaller and faster, PDF slides still work (`--office` undoes it) |
+| `./mingle up --no-office` | Skip PowerPoint support (saves a 1 GB download), PDF slides still work (`--office` undoes it) |
 | Ctrl+C, or `./mingle down` | Stop Mingle (your data is kept) |
 | `./mingle doctor` | Check everything again |
 | `./mingle help` | Every command |
@@ -182,25 +182,37 @@ You're inside the `scripts` folder (the prompt ends in `scripts %`). Go up one l
 `cd ..` (with a space between `cd` and `..`), then `./mingle up`. The `./mingle` commands only work
 from the main `mingle` folder, where `pwd` ends in `/mingle`.
 
+**PowerPoint upload says "PowerPoint support is switched off" or "the converter isn't answering"**
+PowerPoint decks are turned into PDFs by a separate container called `office`, which `./mingle up`
+downloads as a ready-made image the first time (about 1 GB, so the first start takes a little longer).
+Nothing is built or downloaded from Alpine's package servers for it any more. To get it back:
+
+1. If you ever ran `./mingle up --no-office` (or built with `WITH_OFFICE=0`), switch it back on once.
+   It's remembered after that:
+
+   ```bash
+   git pull
+   ./mingle up --office
+   ```
+
+2. Otherwise just run `git pull` and `./mingle up` again.
+
+3. Check it with `./mingle doctor`: it says `PowerPoint uploads: working` when the converter is up.
+   If it says the office image couldn't be downloaded, wait a few minutes and run `./mingle up` again.
+
+PDF slides work either way, so in a pinch export the deck from PowerPoint with **File > Export > PDF**.
+
 **`./mingle up` stops with `DNS: transient error (try again later)` and pages of `no such package`**
-Docker couldn't look up Alpine's package server while building Mingle, so every package looked
-missing. Nothing is wrong with Mingle. `./mingle up` already tries three times; if it still fails,
-get running straight away without PowerPoint support (the biggest download), which `./mingle` then
-remembers:
-
-```bash
-./mingle up --no-office
-```
-
-PDF slides still work; export PowerPoint decks as PDF first. To find the real cause, check whether
-Docker can look up addresses at all:
+Docker couldn't look up a download server while building Mingle, so every package looked missing.
+Nothing is wrong with Mingle. `./mingle up` already tries three times. To find the real cause, check
+whether Docker can look up addresses at all:
 
 ```bash
 docker run --rm alpine nslookup cdn.alpinelinux.org
 ```
 
-If that prints addresses, the package server was having a bad moment: try `./mingle up --office`
-later. If it errors, try these one at a time, running the check again after each:
+If that prints addresses, the server was having a bad moment: try again later. If it errors, try
+these one at a time, running the check again after each:
 
 1. Quit Docker Desktop (whale icon in the menu bar > **Quit**), open it again and wait for it to say
    it's running.
@@ -209,8 +221,6 @@ later. If it errors, try these one at a time, running the check again after each
    `{ }`, then click **Apply & restart**.
 4. Your router's DNS or IPv6 may be the problem: restart the router, or set the Mac's DNS to
    `1.1.1.1` in **System Settings > Network >** your connection **> Details > DNS**.
-
-Once the check works, `./mingle up --office` puts PowerPoint support back.
 
 **`Docker is not running`**
 Open **Docker Desktop** from Applications, wait for the whale icon in the menu bar to stop animating,

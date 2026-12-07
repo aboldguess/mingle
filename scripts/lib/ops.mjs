@@ -380,6 +380,36 @@ export async function alertsTest() {
   return 0;
 }
 
+// ------------------------------------------------------------------ PowerPoint
+
+/**
+ * Can the running Mingle convert PowerPoint decks? Asks the app itself, which checks its office
+ * container. Returns { ok, text }: ok is false only when it should work and doesn't.
+ */
+export async function officeCheck(s = readSettings(), fetchImpl = fetch) {
+  if (s.MINGLE_OFFICE === '0') return { ok: true, text: `PowerPoint uploads: off (PDF slides only). Turn on with: ${c.bold('./mingle up --office')}` };
+  const ports = [...new Set([s.MINGLE_PORT, '3000'].filter(Boolean))];
+  for (const port of ports) {
+    let st;
+    try {
+      const res = await fetchImpl(`http://localhost:${port}/api/slides/status`, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) continue;
+      st = await res.json();
+    } catch {
+      continue;
+    }
+    if (st.powerpoint) return { ok: true, text: 'PowerPoint uploads: working' };
+    return {
+      ok: false,
+      text:
+        st.reason === 'off'
+          ? `PowerPoint uploads: switched off in the running app. Restart with: ${c.bold('./mingle up --office')}`
+          : `PowerPoint uploads: the converter (office container) isn't answering. Run ${c.bold('./mingle up')} again; see ${c.bold('./mingle logs')} if it keeps happening`,
+    };
+  }
+  return { ok: true, text: 'PowerPoint uploads: not checked (Mingle is not running)' };
+}
+
 // ------------------------------------------------------------------ health
 
 export async function health(flags) {
@@ -401,6 +431,8 @@ export async function health(flags) {
     }
   }
   if (!ok && flags.alert) await alert(s.ALERT_WEBHOOK_URL, 'Mingle is down', urls.join(', '));
+  const office = await officeCheck(s);
+  log[office.ok ? 'info' : 'warn'](office.text);
   log.info(`Email: ${s.SMTP_URL ? 'SMTP set up' : 'not set up (emails go to the log): mingle email setup'}`);
   log.info(`Alerts: ${s.ALERT_WEBHOOK_URL ? 'on' : 'off: mingle alerts setup'}`);
   const dir = backupDir(s);

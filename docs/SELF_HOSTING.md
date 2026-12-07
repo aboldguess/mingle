@@ -189,7 +189,7 @@ refused if they rejoin that event; signed-in people by account, guests by a cook
 | `--no-tunnel` | Do not start the configured Cloudflare tunnel this time. |
 | `--public-url https://…` | The address people use, if you run your own reverse proxy instead of Cloudflare. |
 | `--no-build` | Start without rebuilding the image. |
-| `--no-office` | Build without LibreOffice (PowerPoint to PDF conversion): a much smaller image and faster build; PDF slides still work. Remembered in `.mingle/settings.env`; `--office` turns it back on. |
+| `--no-office` | Skip PowerPoint support: the `office` container (LibreOffice in a ready-made Gotenberg image, about 1 GB) isn't downloaded or started. PDF slides still work. Remembered in `.mingle/settings.env`; `--office` turns it back on. |
 
 Other commands: `mingle down`, `mingle status`, `mingle logs`, `mingle doctor`,
 `mingle service install|uninstall|status`, `mingle livekit cloud|local`, and the Cloudflare commands
@@ -206,8 +206,13 @@ in [CLOUDFLARE.md](CLOUDFLARE.md).
   excluded from Docker builds. Stripe keys can go in the same file (`STRIPE_SECRET_KEY=…`).
 - **Data** lives in the `pgdata` Docker volume and survives `mingle down` and upgrades.
 - **Upgrading:** `git pull && ./mingle up` rebuilds the image.
-- **PowerPoint uploads** need LibreOffice, which is in the image. On a Pi you can save a lot of disk
-  and build time with `./mingle up --no-office` (PDF slides still work).
-- **Build fails with `DNS: transient error` or `no such package`?** Docker couldn't reach the package
-  servers. `mingle up` retries three times and then explains what to check; `./mingle up --no-office`
-  skips the biggest download. Details in [MAC_SETUP.md](MAC_SETUP.md#common-errors).
+- **PowerPoint uploads** are converted by the `office` container (LibreOffice inside the ready-made
+  `gotenberg/gotenberg:8` image; it has no published ports, only the app talks to it). It's on by
+  default and pulled like Postgres and LiveKit, so building Mingle downloads nothing for it.
+  `mingle doctor` and `mingle health` say whether PowerPoint uploads work. On a small Pi you can save
+  about 1 GB of disk with `./mingle up --no-office` (PDF slides still work). Running the image without
+  compose? Set `OFFICE_URL` to a Gotenberg server, or build with `--build-arg WITH_OFFICE=1` to bake
+  LibreOffice in.
+- **Build fails with `DNS: transient error` or `no such package`?** Docker couldn't reach a download
+  server. `mingle up` retries three times and then explains what to check. Details in
+  [MAC_SETUP.md](MAC_SETUP.md#common-errors).

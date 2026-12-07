@@ -23,8 +23,8 @@ ${c.bold('Run')}
       --no-tunnel                Do not start the configured Cloudflare tunnel
       --public-url <url>         The address people use, if you put your own proxy in front
       --no-build                 Skip rebuilding the image
-      --no-office                Build without PowerPoint support (LibreOffice): smaller and faster,
-                                 PDF slides still work. Remembered; --office turns it back on
+      --no-office                Skip PowerPoint support (the office container, about 1 GB): PDF
+                                 slides still work. Remembered; --office turns it back on
   mingle down                    Stop everything (data is kept)
   mingle status                  What is running and where
   mingle logs [--tail n]         Follow the logs
@@ -90,6 +90,8 @@ async function doctor() {
   log.info(free === port ? `Port ${port} is free` : `Port ${port} is busy; Mingle would use ${free}`);
   log.info(`LAN address: ${lanAddresses()[0] ?? 'none found'}`);
   log.info(`Video: ${(s.MINGLE_LIVEKIT ?? 'local') === 'external' ? `LiveKit Cloud (${s.MINGLE_LIVEKIT_URL})` : 'local LiveKit container'}`);
+  const office = await (await import('./lib/ops.mjs')).officeCheck(s);
+  check(office.ok, office.text);
   log.info(`Tunnel: ${s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : 'none'}   Settings: ${fs.existsSync(SETTINGS_FILE) ? SETTINGS_FILE : 'defaults'}`);
   return ok ? 0 : 1;
 }

@@ -152,6 +152,13 @@ describe('meetings', () => {
     expect(anon.statusCode).toBe(401);
   });
 
+  it('says up front whether PowerPoint uploads work here', async () => {
+    const res = await ctx.app.inject({ method: 'GET', url: '/api/slides/status' });
+    expect(res.statusCode).toBe(200);
+    // The test server has no office service; its answer says how to fix that.
+    if (!res.json().powerpoint) expect(res.json()).toMatchObject({ reason: 'off', message: expect.stringContaining('mingle up --office') });
+  });
+
   it('blocks non-members when the org is members-only', async () => {
     const owner = await signUp(ctx.app);
     await owner.client.patch(`/api/orgs/${owner.orgId}`, { membersOnlyMeetings: true });
