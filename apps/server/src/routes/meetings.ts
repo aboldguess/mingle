@@ -11,7 +11,7 @@ import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } fr
 import { hasBlockedWord, maskText } from '../lib/filter.js';
 import { doorLimit } from '../entitlements.js';
 import { entitlementsFor } from '../services/entitlements.js';
-import { convertDeckToPdf, MAX_DECK_BYTES, PPTX_TYPE } from '../services/convert.js';
+import { convertDeckToPdf, MAX_DECK_BYTES, officeStatus, PPTX_TYPE } from '../services/convert.js';
 import { roomNameFor, type MediaService } from '../services/livekit.js';
 
 /** Optional so a PATCH that leaves a list out keeps it. */
@@ -442,9 +442,12 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
       (_req, body, done) => done(null, body),
     );
     const opts = { config: { rateLimit: { max: 6, timeWindow: '10 minutes' } }, bodyLimit: MAX_DECK_BYTES };
+    const converter = { officeUrl: config.OFFICE_URL, soffice: config.SOFFICE_PATH };
+    // Can PowerPoint decks be uploaded here? Lets the slide picker and `mingle doctor` say so up front.
+    scoped.get('/slides/status', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async () => officeStatus(converter));
     const convert = async (req: FastifyRequest, reply: FastifyReply, orgId: string | null, target: string) => {
       if (!Buffer.isBuffer(req.body) || req.body.length === 0) throw badRequest('Upload a .pptx file', 'no_file');
-      const pdf = await convertDeckToPdf(req.body, config.SOFFICE_PATH);
+      const pdf = await convertDeckToPdf(req.body, converter);
       if (orgId) await audit(db, req, { orgId, actorId: req.user?.id, action: 'meeting.slides_converted', target, metadata: { bytes: req.body.length } });
       return reply.type('application/pdf').send(pdf);
     };

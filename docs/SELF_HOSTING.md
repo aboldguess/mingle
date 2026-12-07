@@ -14,6 +14,9 @@ Plain `docker compose up --build` still works too; the host tool just adds the c
 
 ## Mac mini (Apple Silicon M1/M2/M4, or Intel)
 
+New to Terminal? Follow **[MAC_SETUP.md](MAC_SETUP.md)**: every step from opening Terminal to Mingle
+in your browser, plus fixes for common errors. The short version:
+
 1. Get the code. A fresh Mac needs Apple's command line tools for `git`:
 
    ```bash
@@ -26,8 +29,11 @@ Plain `docker compose up --build` still works too; the host tool just adds the c
    (anything already installed is left alone), then runs `./mingle doctor`:
 
    ```bash
-   ./scripts/setup-mac.sh
+   ./scripts/setup-mac.sh          # from the mingle folder; the ./ is required
    ```
+
+   `zsh: command not found` means the `./` was missed (or you're in the wrong folder: `cd ~/mingle`).
+   `permission denied` means the file lost its executable flag: run `bash scripts/setup-mac.sh`.
 
    The first time Docker Desktop opens, accept its terms. Already using OrbStack or Colima? Add
    `--no-docker`; anything that gives you a working `docker` command is fine.
@@ -183,6 +189,7 @@ refused if they rejoin that event; signed-in people by account, guests by a cook
 | `--no-tunnel` | Do not start the configured Cloudflare tunnel this time. |
 | `--public-url https://…` | The address people use, if you run your own reverse proxy instead of Cloudflare. |
 | `--no-build` | Start without rebuilding the image. |
+| `--no-office` | Skip PowerPoint support: the `office` container (LibreOffice in a ready-made Gotenberg image, about 1 GB) isn't downloaded or started. PDF slides still work. Remembered in `.mingle/settings.env`; `--office` turns it back on. |
 
 Other commands: `mingle down`, `mingle status`, `mingle logs`, `mingle doctor`,
 `mingle service install|uninstall|status`, `mingle livekit cloud|local`, and the Cloudflare commands
@@ -201,6 +208,13 @@ in [CLOUDFLARE.md](CLOUDFLARE.md).
   both. Prices need no Stripe setup; see [PRICING.md](PRICING.md).
 - **Data** lives in the `pgdata` Docker volume and survives `mingle down` and upgrades.
 - **Upgrading:** `git pull && ./mingle up` rebuilds the image.
-- **PowerPoint uploads** need LibreOffice, which is in the image. On a Pi you can save a lot of disk
-  and build time by building with `docker build --build-arg WITH_OFFICE=0 -t mingle-app .` and then
-  `./mingle up --no-build` (PDF slides still work).
+- **PowerPoint uploads** are converted by the `office` container (LibreOffice inside the ready-made
+  `gotenberg/gotenberg:8` image; it has no published ports, only the app talks to it). It's on by
+  default and pulled like Postgres and LiveKit, so building Mingle downloads nothing for it.
+  `mingle doctor` and `mingle health` say whether PowerPoint uploads work. On a small Pi you can save
+  about 1 GB of disk with `./mingle up --no-office` (PDF slides still work). Running the image without
+  compose? Set `OFFICE_URL` to a Gotenberg server, or build with `--build-arg WITH_OFFICE=1` to bake
+  LibreOffice in.
+- **Build fails with `DNS: transient error` or `no such package`?** Docker couldn't reach a download
+  server. `mingle up` retries three times and then explains what to check. Details in
+  [MAC_SETUP.md](MAC_SETUP.md#common-errors).

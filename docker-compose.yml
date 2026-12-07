@@ -38,9 +38,29 @@ services:
       - "${MINGLE_RTC_BIND:-0.0.0.0}:${MINGLE_LIVEKIT_TCP_PORT:-7881}:${MINGLE_LIVEKIT_TCP_PORT:-7881}"
       - "${MINGLE_RTC_BIND:-0.0.0.0}:${MINGLE_LIVEKIT_UDP_PORT:-7882}:${MINGLE_LIVEKIT_UDP_PORT:-7882}/udp"
 
+  # PowerPoint to PDF for the big screen: LibreOffice in a ready-made image (Gotenberg), so building
+  # Mingle never has to download it. Only the app can reach it: it has no published ports.
+  # "./mingle up --no-office" leaves it stopped; PDF slides work either way.
+  office:
+    logging: *logging
+    image: gotenberg/gotenberg:8
+    restart: unless-stopped
+    command:
+      - gotenberg
+      - --api-timeout=120s
+      - --chromium-disable-routes=true
+      - --webhook-disable=true
+      - --api-disable-download-from=true
+      - --libreoffice-restart-after=20
+
   app:
     logging: *logging
-    build: .
+    build:
+      context: .
+      args:
+        # 1 also bakes LibreOffice into the app image (a big download during the build). Not needed:
+        # the office service above does the converting.
+        WITH_OFFICE: ${MINGLE_WITH_OFFICE:-0}
     restart: unless-stopped
     depends_on:
       postgres: { condition: service_healthy }
@@ -67,6 +87,8 @@ services:
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       BLOCKED_WORDS: ${BLOCKED_WORDS:-}
+      # Empty switches PowerPoint support off (the mingle tool does that for --no-office).
+      OFFICE_URL: ${MINGLE_OFFICE_URL-http://office:3000}
     ports: ["${MINGLE_BIND:-0.0.0.0}:${MINGLE_PORT:-3000}:3000"]
 
 volumes:

@@ -5,6 +5,8 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
+  REPO_ROOT,
+  SELF,
   STATE_DIR,
   UserError,
   ask,
@@ -327,11 +329,12 @@ export async function tunnelSetup(flags) {
 
   console.log(
     `\n${c.green('Tunnel ready.')} Start Mingle and it comes up at ${c.bold(`https://${hostname}`)}:\n` +
-      '  mingle up                 (runs the tunnel alongside the app)\n' +
-      '  mingle service install    (start both automatically when this machine boots)\n',
+      `  ${SELF} up                 (runs the tunnel alongside the app)\n` +
+      `  ${SELF} service install    (start both automatically when this machine boots)\n` +
+      `  Run these from the Mingle folder: ${REPO_ROOT}\n`,
   );
   if (rtcHostname) {
-    log.warn('Local video: forward TCP 7881 and UDP 7882 on your router to this machine (mingle up prints the exact ports; see docs/CLOUDFLARE.md).');
+    log.warn(`Local video: forward TCP 7881 and UDP 7882 on your router to this machine (${SELF} up prints the exact ports; see docs/CLOUDFLARE.md).`);
   }
   return 0;
 }

@@ -73,6 +73,11 @@ input, select, textarea {
 input[type='checkbox'] { width: auto; }
 input:focus, select:focus, textarea:focus { outline: 2px solid var(--brand); outline-offset: 1px; }
 
+/* A required field someone skipped: red outline, a nudge, and the reason underneath. */
+.field-invalid input { border-color: var(--danger); outline: 2px solid var(--danger); outline-offset: 1px; animation: field-nudge 0.35s ease-in-out; }
+.field-error { color: var(--danger); font-size: 0.85rem; font-weight: 500; }
+@keyframes field-nudge { 25% { transform: translateX(-5px); } 75% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { .field-invalid input { animation: none; } }
 .error { color: var(--danger); background: color-mix(in srgb, var(--danger) 10%, transparent); padding: 0.6em 0.8em; border-radius: 8px; font-size: 0.9rem; }
 .notice { background: var(--brand-soft); padding: 0.6em 0.8em; border-radius: 8px; font-size: 0.9rem; }
 .badge { display: inline-block; padding: 0.1em 0.55em; border-radius: 999px; font-size: 0.75rem; font-weight: 600; background: var(--surface-2); color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }

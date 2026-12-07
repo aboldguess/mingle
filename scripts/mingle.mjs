@@ -23,6 +23,8 @@ ${c.bold('Run')}
       --no-tunnel                Do not start the configured Cloudflare tunnel
       --public-url <url>         The address people use, if you put your own proxy in front
       --no-build                 Skip rebuilding the image
+      --no-office                Skip PowerPoint support (the office container, about 1 GB): PDF
+                                 slides still work. Remembered; --office turns it back on
   mingle down                    Stop everything (data is kept)
   mingle status                  What is running and where
   mingle logs [--tail n]         Follow the logs
@@ -63,7 +65,7 @@ ${c.bold('Start automatically')}
 Settings live in .mingle/settings.env (git-ignored).
 `;
 
-const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
+const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'office', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
 
 async function doctor() {
   let ok = true;
@@ -76,7 +78,7 @@ async function doctor() {
   };
   const [major, minor] = process.versions.node.split('.').map(Number);
   check(major > 20 || (major === 20 && minor >= 11), `Node.js ${process.versions.node}`, 'Node 20.11 or newer is needed');
-  check(Boolean(which('docker')), 'Docker CLI installed', isMac ? 'scripts/setup-mac.sh' : isWindows ? 'scripts\\setup-windows.ps1' : 'scripts/setup-linux.sh');
+  check(Boolean(which('docker')), 'Docker CLI installed', isMac ? './scripts/setup-mac.sh' : isWindows ? 'scripts\\setup-windows.ps1' : './scripts/setup-linux.sh');
   const dockerUp = which('docker') && capture('docker', ['info'], { timeout: 20000 }).code === 0;
   check(dockerUp, 'Docker is running', 'start Docker Desktop (or: sudo systemctl start docker)');
   check(dockerUp && capture('docker', ['compose', 'version']).code === 0, 'Docker Compose v2', 'update Docker');
@@ -90,6 +92,8 @@ async function doctor() {
   log.info(free === port ? `Port ${port} is free` : `Port ${port} is busy; Mingle would use ${free}`);
   log.info(`LAN address: ${lanAddresses()[0] ?? 'none found'}`);
   log.info(`Video: ${(s.MINGLE_LIVEKIT ?? 'local') === 'external' ? `LiveKit Cloud (${s.MINGLE_LIVEKIT_URL})` : 'local LiveKit container'}`);
+  const office = await (await import('./lib/ops.mjs')).officeCheck(s);
+  check(office.ok, office.text);
   log.info(`Tunnel: ${s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : 'none'}   Settings: ${fs.existsSync(SETTINGS_FILE) ? SETTINGS_FILE : 'defaults'}`);
   return ok ? 0 : 1;
 }

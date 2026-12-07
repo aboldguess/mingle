@@ -164,3 +164,109 @@ test('alerts: same body shapes as the server', async () => {
   assert.equal(alertRequest('https://ntfy.sh/t', 'T', 'hello').body, 'hello');
   assert.deepEqual(JSON.parse(alertRequest('https://hooks.slack.com/x', 'T', 'hi').body), { text: '*Mingle*: hi' });
 });
+
+test('build: a DNS failure inside Docker is recognised, a code error is not', async () => {
+  const { looksLikeNetworkFailure } = await import('../lib/stack.mjs');
+  // Exactly what a fresh Docker Desktop on a Mac mini printed.
+  const apk = [
+    '5.212 WARNING: fetching https://cdn.alpinelinux.org/v3.25/main/aarch64/APKINDEX.tar.gz: DNS: transient error (try again later)',
+    '5.651 ERROR: unable to select packages:',
+    '5.651   font-liberation (no such package):',
+  ].join('\n');
+  assert.equal(looksLikeNetworkFailure(apk), true);
+  assert.equal(looksLikeNetworkFailure('npm error code EAI_AGAIN\nnpm error request to https://registry.npmjs.org/x failed'), true);
+  assert.equal(looksLikeNetworkFailure('src/index.ts(3,1): error TS2304: Cannot find name foo'), false);
+  assert.equal(looksLikeNetworkFailure('ERROR: unable to select packages:\n  nope (no such package):'), false);
+});
+
+test('build: --no-office / --office override the remembered setting', async () => {
+  const { resolveOffice } = await import('../lib/stack.mjs');
+  assert.equal(resolveOffice({}, {}), true);
+  assert.equal(resolveOffice({}, { MINGLE_OFFICE: '0' }), false);
+  assert.equal(resolveOffice({ office: false }, {}), false);
+  assert.equal(resolveOffice({ office: true }, { MINGLE_OFFICE: '0' }), true);
+  assert.deepEqual(parseArgs(['up', '--no-office'], { booleans: ['office'] }).flags, { office: false });
+});
+
+test('build: retries network blips, stops at once on real errors, and explains', async () => {
+  const { buildImage } = await import('../lib/stack.mjs');
+  const compose = ['docker', ['compose']];
+  const quiet = (fn) => async (...a) => {
+    const [e, w] = [console.error, console.warn];
+    const said = [];
+    console.error = console.warn = (m = '') => said.push(String(m));
+    try {
+      return { code: await fn(...a), said: said.join('\n') };
+    } finally {
+      [console.error, console.warn] = [e, w];
+    }
+  };
+  const runnerFrom = (results) => {
+    const calls = [];
+    return { calls, runner: async (cmd, args, opts) => (calls.push({ args, opts }), results[calls.length - 1]) };
+  };
+  const dns = { code: 1, output: 'fetching https://cdn.alpinelinux.org/v3.25/main/aarch64/APKINDEX.tar.gz: DNS: transient error (try again later)' };
+
+  let r = runnerFrom([dns, { code: 0, output: '' }]);
+  let out = await quiet(buildImage)(compose, { MINGLE_WITH_OFFICE: '1' }, { office: true, runner: r.runner, wait: async () => {} });
+  assert.equal(out.code, 0);
+  assert.equal(r.calls.length, 2);
+  assert.deepEqual(r.calls[0].args.slice(-2), ['build', 'app']);
+
+  r = runnerFrom([dns, dns, dns]);
+  out = await quiet(buildImage)(compose, {}, { office: true, runner: r.runner, wait: async () => {} });
+  assert.equal(out.code, 1);
+  assert.equal(r.calls.length, 3);
+  assert.match(out.said, /couldn't reach the internet/);
+  // Only a build that bakes LibreOffice in is told it doesn't need to.
+  assert.match(out.said, /remove MINGLE_WITH_OFFICE/);
+
+  r = runnerFrom([dns, dns, dns]);
+  out = await quiet(buildImage)(compose, {}, { office: false, runner: r.runner, wait: async () => {} });
+  assert.doesNotMatch(out.said, /MINGLE_WITH_OFFICE/);
+
+  r = runnerFrom([{ code: 2, output: 'error TS2304' }]);
+  out = await quiet(buildImage)(compose, {}, { office: true, runner: r.runner, wait: async () => {} });
+  assert.equal(out.code, 2);
+  assert.equal(r.calls.length, 1);
+});
+
+test('office: pulled with retries, and Mingle starts without it rather than not at all', async () => {
+  const { pullOffice, servicesFor } = await import('../lib/stack.mjs');
+  const compose = ['docker', ['compose']];
+  const warn = console.warn;
+  const said = [];
+  console.warn = (m = '') => said.push(String(m));
+  try {
+    let calls = [];
+    const runner = (codes) => async (cmd, args) => (calls.push(args), { code: codes[calls.length - 1], output: '' });
+    assert.equal(await pullOffice(compose, {}, { runner: runner([1, 0]), wait: async () => {} }), true);
+    assert.deepEqual(calls[0].slice(-2), ['pull', 'office']);
+    calls = [];
+    assert.equal(await pullOffice(compose, {}, { runner: runner([1, 1, 1]), wait: async () => {} }), false);
+    assert.equal(calls.length, 3);
+    assert.match(said.join('\n'), /starting without it/);
+  } finally {
+    console.warn = warn;
+  }
+  assert.deepEqual(servicesFor({ externalLivekit: false, office: true }), ['postgres', 'livekit', 'office', 'app']);
+  assert.deepEqual(servicesFor({ externalLivekit: true, office: false }), ['postgres', 'app']);
+});
+
+test('office: doctor explains how to get PowerPoint uploads back', async () => {
+  const { officeCheck } = await import('../lib/ops.mjs');
+  const answer = (body) => async () => ({ ok: true, json: async () => body });
+  assert.deepEqual(await officeCheck({}, answer({ powerpoint: true, via: 'office-service' })), { ok: true, text: 'PowerPoint uploads: working' });
+  let r = await officeCheck({}, answer({ powerpoint: false, reason: 'off' }));
+  assert.equal(r.ok, false);
+  assert.match(r.text, /--office/);
+  r = await officeCheck({}, answer({ powerpoint: false, reason: 'down' }));
+  assert.match(r.text, /isn't answering/);
+  r = await officeCheck({ MINGLE_OFFICE: '0' }, answer({}));
+  assert.equal(r.ok, true);
+  assert.match(r.text, /off \(PDF slides only\)/);
+  r = await officeCheck({}, async () => {
+    throw new Error('ECONNREFUSED');
+  });
+  assert.match(r.text, /not running/);
+});

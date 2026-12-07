@@ -54,6 +54,9 @@ export function PreJoinStudio(props: {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
   const [level, setLevel] = useState(0);
   const [tab, setTab] = useState<'look' | 'tag'>('look');
+  // Set when someone tries to join without a name: the field turns red and says why.
+  const [nameMissing, setNameMissing] = useState(false);
+  const nameRef = useRef<HTMLInputElement>(null);
   const levelRaf = useRef(0);
 
   const update = (c: Partial<JoinChoices>) =>
@@ -157,14 +160,21 @@ export function PreJoinStudio(props: {
 
   const join = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!choices.username.trim()) return;
+    if (!choices.username.trim()) {
+      // Point at the problem instead of quietly refusing: highlight, scroll to and focus the field.
+      setNameMissing(true);
+      const input = nameRef.current;
+      input?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      input?.focus({ preventScroll: true });
+      return;
+    }
     // Hand the devices over: the venue opens its own camera and mic.
     stream?.getTracks().forEach((t) => t.stop());
     props.onJoin({ ...choices, username: choices.username.trim() });
   };
 
   return (
-    <form className="studio" onSubmit={join}>
+    <form className="studio" onSubmit={join} noValidate>
       <div className="studio-preview">
         <AvatarPreview name={choices.username || 'You'} color={props.color} look={props.profile.look} video={texVideo} />
         <div className="studio-devices">
@@ -199,9 +209,26 @@ export function PreJoinStudio(props: {
       </div>
 
       <div className="studio-form stack">
-        <label>
+        <label className={nameMissing ? 'field-invalid' : undefined}>
           Your name
-          <input value={choices.username} maxLength={40} required onChange={(e) => update({ username: e.target.value })} placeholder="What should your name tag say?" />
+          <input
+            ref={nameRef}
+            value={choices.username}
+            maxLength={40}
+            required
+            aria-invalid={nameMissing}
+            aria-describedby={nameMissing ? 'prejoin-name-error' : undefined}
+            onChange={(e) => {
+              update({ username: e.target.value });
+              if (e.target.value.trim()) setNameMissing(false);
+            }}
+            placeholder="What should your name tag say?"
+          />
+          {nameMissing && (
+            <span id="prejoin-name-error" className="field-error" role="alert">
+              Add your name first, so people know who they’re talking to.
+            </span>
+          )}
         </label>
         <div className="studio-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'look'} className={tab === 'look' ? 'on' : ''} onClick={() => setTab('look')}>Your avatar</button>
@@ -215,7 +242,8 @@ export function PreJoinStudio(props: {
         ) : (
           <ProfileFields value={props.profile} onChange={props.onProfile} />
         )}
-        <button className="btn btn-primary btn-lg" type="submit" disabled={props.busy || !choices.username.trim()}>{props.joinLabel}</button>
+        <button className="btn btn-primary btn-lg" type="submit" disabled={props.busy}>{props.joinLabel}</button>
+        {!choices.username.trim() && !nameMissing && <p className="small muted" style={{ margin: 0 }}>Add your name at the top to go in.</p>}
         <p className="small muted" style={{ margin: 0 }}>
           Be kind: by joining you agree to the <a href="/conduct" target="_blank" rel="noreferrer">code of conduct</a>. You can block or report anyone from the People list.
         </p>
