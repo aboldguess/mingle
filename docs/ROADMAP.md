@@ -406,6 +406,9 @@ sponsor. *Size: M.*
 
 ### Chunk 10: More venues, and real venues
 
+The ten proposed venues, their shared building blocks and the build order are in
+[VENUES.md](VENUES.md).
+
 - **Venue packs**: rooftop bar (relaxed networking), expo hall (chunk 7), campus quad, boardroom for
   small groups. Each must stay calm and content-first.
 - **Venue picker** per event and per Space.
