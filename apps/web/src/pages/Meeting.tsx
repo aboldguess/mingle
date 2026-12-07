@@ -238,6 +238,7 @@ function LiveVenue({ info, join, choices, color, profile, onLeave }: { info: Mee
       stageRestricted={join.stageRestricted}
       joinToken={join.token}
       planLimitEndsAt={join.planLimitEndsAt}
+      entitlements={join.entitlements}
       onLeave={() => {
         leftRef.current = true;
         onLeave('You left the venue.');

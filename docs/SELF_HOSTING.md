@@ -196,7 +196,9 @@ in [CLOUDFLARE.md](CLOUDFLARE.md).
   `http://192.168.x.x:3000`.
 - **Secrets.** On first start the tool generates a random LiveKit secret instead of the development
   one in the repository, and keeps it in `.mingle/settings.env`. That folder is git-ignored and
-  excluded from Docker builds. Stripe keys can go in the same file (`STRIPE_SECRET_KEY=…`).
+  excluded from Docker builds. Stripe keys go in the same file: `./mingle billing setup` asks for
+  your secret key (test mode first), creates the webhook in Stripe for your public address, and saves
+  both. Prices need no Stripe setup; see [PRICING.md](PRICING.md).
 - **Data** lives in the `pgdata` Docker volume and survives `mingle down` and upgrades.
 - **Upgrading:** `git pull && ./mingle up` rebuilds the image.
 - **PowerPoint uploads** need LibreOffice, which is in the image. On a Pi you can save a lot of disk

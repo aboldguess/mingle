@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Meeting } from '../api';
+import { useOrg } from './AppShell';
 
 function toLocalInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -36,6 +37,8 @@ async function toCoverJpeg(file: File): Promise<Blob> {
  */
 export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: string; meeting?: Meeting; onClose: () => void; onCreated: (m: Meeting) => void }) {
   const editing = Boolean(meeting);
+  const { details } = useOrg();
+  const planCap = details.limits.delegatesPerEvent;
   const defaultStart = useMemo(() => {
     if (meeting?.scheduledStart) return toLocalInput(new Date(meeting.scheduledStart));
     const d = new Date();
@@ -163,7 +166,15 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
           </div>
           <label>Description<textarea rows={4} maxLength={5000} value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="What will happen, who it’s for, what to bring (a mug of tea?)" /></label>
           <div className="row" style={{ flexWrap: 'wrap', alignItems: 'flex-end' }}>
-            <label style={{ flex: '1 1 140px' }}>Places <span className="small muted">(blank = no limit)</span><input type="number" min={1} max={100000} value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} /></label>
+            <label style={{ flex: '1 1 140px' }}>
+              Places <span className="small muted">(blank = {planCap === null ? 'no limit' : `up to ${planCap}`})</span>
+              <input type="number" min={1} max={100000} value={form.capacity} onChange={(e) => setForm({ ...form, capacity: e.target.value })} />
+              {planCap !== null && Number(form.capacity) > planCap && (
+                <span className="small muted capacity-hint">
+                  Your {details.plan.name} plan has {planCap} places per event. After saving, use Unlocks on the event page to add more for this event.
+                </span>
+              )}
+            </label>
             <label className="check" style={{ flex: '2 1 200px' }}><input type="checkbox" checked={form.registrationOpen} onChange={(e) => setForm({ ...form, registrationOpen: e.target.checked })} />Registration open on the event page</label>
           </div>
           <div className="stack" style={{ gap: '0.4rem' }}>

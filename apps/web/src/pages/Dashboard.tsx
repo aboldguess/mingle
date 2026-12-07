@@ -67,10 +67,10 @@ export function DashboardPage() {
         </div>
       </div>
       {details.org.effectivePlan === 'free' && (
-        <div className="notice">
-          Free plan: events end after {details.limits.maxMeetingMinutes} minutes.{' '}
-          {details.role !== 'member' && <a href={`/app/${orgId}/billing`}>Upgrade for longer events</a>}
-        </div>
+        <p className="small muted" style={{ margin: 0 }}>
+          Free plan: up to {details.limits.delegatesPerEvent} delegates per event, no time limit.{' '}
+          {details.role !== 'member' && <a href={`/app/${orgId}/billing`}>See plans and one-off unlocks</a>}
+        </p>
       )}
       {error && <div className="error">{error}</div>}
       <div className="card">

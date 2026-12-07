@@ -67,6 +67,8 @@ export function PeoplePanel(props: {
   onVisitTable?: (table: number) => void;
   branding?: Branding | null;
   onBranding?: (b: Branding) => void;
+  /** This event's plan doesn't include custom signage: show a one-line hint instead of the form. */
+  brandingLocked?: boolean;
   stageLocked?: boolean;
   onStageLocked?: (locked: boolean) => void;
   onPresenter?: (id: string, on: boolean) => void;
@@ -194,7 +196,13 @@ export function PeoplePanel(props: {
             </div>
           )}
           <div className="small muted" style={{ marginTop: 4 }}>Venue signage</div>
-          <form
+{props.brandingLocked ? (
+            <div className="small muted locked-tool">
+              Your own event name, sponsor and colours are in the Host plan, or £9 for this event.{' '}
+              {code && <a href={`/e/${code}`} target="_blank" rel="noreferrer">Unlocks</a>}
+            </div>
+          ) : (
+                    <form
             className="stack"
             style={{ gap: '0.3rem' }}
             onSubmit={(e) => {
@@ -209,6 +217,7 @@ export function PeoplePanel(props: {
             </div>
             <button className="btn btn-sm">Update signs</button>
           </form>
+          )}
         </div>
       )}
 

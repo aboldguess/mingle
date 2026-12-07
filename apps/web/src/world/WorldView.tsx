@@ -50,6 +50,8 @@ export interface WorldViewProps {
   /** Solo demo: start with the camera on (chosen before joining). */
   soloCamera?: { deviceId: string };
   planLimitEndsAt?: string | null;
+  /** Live mode: what this event includes. Paid extras it lacks are quietly locked for the host. */
+  entitlements?: { plan: string; pass: boolean; features: string[]; breakoutRooms: number | null };
   onLeave: () => void;
   onEndForAll?: () => void;
 }
@@ -1222,6 +1224,7 @@ function Venue(props: WorldViewProps) {
           onVisitTable={goToTable}
           branding={branding}
           onBranding={applyBranding}
+          brandingLocked={Boolean(props.entitlements && !props.entitlements.features.includes('branding'))}
           stageLocked={stageLocked}
           onStageLocked={setStageLocked}
           onPresenter={setPresenter}

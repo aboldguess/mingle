@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { api, type PlanInfo } from '../api';
+import { api, pounds, type AddonInfo, type PlanInfo, type PlansResponse } from '../api';
 import { Logo } from '../components/Logo';
 import { useSession } from '../session';
 
@@ -59,10 +59,16 @@ export function LandingPage() {
   const { me } = useSession();
   const navigate = useNavigate();
   const [plans, setPlans] = useState<PlanInfo[]>([]);
+  const [addons, setAddons] = useState<AddonInfo[]>([]);
   const [code, setCode] = useState('');
 
   useEffect(() => {
-    api<{ plans: PlanInfo[] }>('/plans').then((r) => setPlans(r.plans)).catch(() => setPlans([]));
+    api<PlansResponse>('/plans')
+      .then((r) => {
+        setPlans(r.plans);
+        setAddons(r.addons);
+      })
+      .catch(() => setPlans([]));
   }, []);
 
   const joinByCode = (e: React.FormEvent) => {
@@ -133,24 +139,45 @@ export function LandingPage() {
 
       <section className="section" id="pricing">
         <h2 className="section-title">Simple pricing</h2>
-        <p className="muted" style={{ textAlign: 'center' }}>Per host, per month. Guests always get in free.</p>
+        <p className="muted" style={{ textAlign: 'center' }}>Per organisation, not per seat. Delegates always get in free, and no event is ever cut off.</p>
         <div className="grid">
           {plans.map((p) => (
-            <div key={p.id} className={`card plan-card ${p.id === 'pro' ? 'featured' : ''}`}>
+            <div key={p.id} className={`card plan-card ${p.id === 'host' ? 'featured' : ''}`}>
               <div className="row spread">
                 <h3 style={{ margin: 0 }}>{p.name}</h3>
-                {p.id === 'pro' && <span className="badge badge-brand">Most popular</span>}
+                {p.id === 'host' && <span className="badge badge-brand">Most popular</span>}
               </div>
-              <div className="price">${p.monthlyPriceUsd}<span className="muted small"> /host/mo</span></div>
+              <div className="small muted">{p.tagline}</div>
+              <div className="price">{pounds(p.monthlyPence)}<span className="muted small"> /month</span></div>
               <ul>
-                {p.features.map((f) => <li key={f}>{f}</li>)}
+                {p.highlights.map((h) => (
+                  <li key={h.text}>
+                    {h.text}
+                    {h.soon && <span className="small muted"> (coming soon)</span>}
+                  </li>
+                ))}
               </ul>
-              <Link className={`btn ${p.id === 'pro' ? 'btn-primary' : ''}`} to={me ? '/app' : '/signup'} style={{ width: '100%' }}>
+              <Link className={`btn ${p.id === 'host' ? 'btn-primary' : ''}`} to={me ? '/app' : '/signup'} style={{ width: '100%' }}>
                 {p.id === 'free' ? 'Get started' : `Choose ${p.name}`}
               </Link>
             </div>
           ))}
         </div>
+        {addons.length > 0 && (
+          <div className="card" style={{ marginTop: '1rem' }}>
+            <h3 style={{ marginTop: 0 }}>Just one event? Unlock what you need</h3>
+            <p className="small muted" style={{ marginTop: 0 }}>On Free or Host, pay once for a single event. No subscription.</p>
+            <ul className="addon-list">
+              {addons.map((a) => (
+                <li key={a.id}>
+                  <strong>{a.name}</strong> <span className="muted">{pounds(a.pricePence)}{a.stackable ? ' each' : ''}</span>
+                  {!a.available && <span className="small muted"> (coming soon)</span>}
+                  <div className="small muted">{a.description}</div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </section>
       <footer className="footer">
         © {new Date().getFullYear()} Mingle · Where Zoom Meets Doom

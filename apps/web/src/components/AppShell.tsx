@@ -76,7 +76,7 @@ export function AppShell() {
           <div>{me.user.name}</div>
           <div>{me.user.email}</div>
           <div className="row" style={{ marginTop: '0.25rem' }}>
-            <span className="badge badge-brand">{details.limits.name}</span>
+            <span className="badge badge-brand">{details.plan.name}</span>
             <button
               className="btn btn-sm"
               onClick={async () => {

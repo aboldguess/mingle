@@ -380,6 +380,69 @@ export async function alertsTest() {
   return 0;
 }
 
+// ------------------------------------------------------------------ billing (Stripe)
+
+const STRIPE_EVENTS = [
+  'checkout.session.completed',
+  'checkout.session.async_payment_succeeded',
+  'customer.subscription.created',
+  'customer.subscription.updated',
+  'customer.subscription.deleted',
+];
+
+async function stripeApi(key, method, pathname, form) {
+  const res = await fetch(`https://api.stripe.com/v1/${pathname}`, {
+    method,
+    headers: { authorization: `Bearer ${key}`, ...(form ? { 'content-type': 'application/x-www-form-urlencoded' } : {}) },
+    body: form ? new URLSearchParams(form).toString() : undefined,
+    signal: AbortSignal.timeout(15000),
+  });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new UserError(`Stripe said: ${body.error?.message ?? res.status}`);
+  return body;
+}
+
+/**
+ * Save Stripe keys in .mingle/settings.env. Prices need no setup in Stripe: they
+ * come from apps/server/src/entitlements.ts. The webhook endpoint is created for
+ * you when this Mingle has a public address, so you only paste one key.
+ */
+export async function billingSetup(flags) {
+  log.info('Mingle takes payments through Stripe. Start in test mode: nothing is charged and test cards work.');
+  log.info('Get the secret key at https://dashboard.stripe.com/test/apikeys (it starts sk_test_).');
+  const key = String(flags.key ?? (await askSecret('Stripe secret key (not shown)'))).trim();
+  if (!/^(sk|rk)_(test|live)_/.test(key)) throw new UserError('That does not look like a Stripe secret key (sk_test_… or sk_live_…).');
+  const account = await stripeApi(key, 'GET', 'account');
+  log.ok(`Key works${account.settings?.dashboard?.display_name ? ` for ${account.settings.dashboard.display_name}` : ''}${key.includes('_test_') ? ' (test mode)' : ' (LIVE mode: real money)'}.`);
+
+  const s = readSettings();
+  const base = flags.url ?? (s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : s.MINGLE_PUBLIC_URL);
+  let secret = flags.webhookSecret;
+  if (!secret && base && (await confirm(`Create the Stripe webhook for ${base}/api/webhooks/stripe now?`))) {
+    const form = { url: `${base}/api/webhooks/stripe`, description: 'Mingle' };
+    STRIPE_EVENTS.forEach((e, i) => (form[`enabled_events[${i}]`] = e));
+    const hook = await stripeApi(key, 'POST', 'webhook_endpoints', form);
+    secret = hook.secret;
+    log.ok('Webhook created in Stripe.');
+  }
+  if (!secret) {
+    log.info(`In Stripe, add a webhook endpoint https://<your Mingle address>/api/webhooks/stripe for: ${STRIPE_EVENTS.join(', ')}.`);
+    secret = String(await askSecret('Its signing secret (whsec_…, not shown)')).trim();
+  }
+  if (!/^whsec_/.test(secret)) throw new UserError('That does not look like a webhook signing secret (whsec_…).');
+  writeSettings({ STRIPE_SECRET_KEY: key, STRIPE_WEBHOOK_SECRET: secret });
+  log.ok('Saved in .mingle/settings.env. Restart Mingle to take payments: mingle up');
+  log.info('Also turn on the Customer portal in Stripe (Settings → Billing → Customer portal) so organisers can cancel and see invoices.');
+  return 0;
+}
+
+export function billingStatus() {
+  const key = readSettings().STRIPE_SECRET_KEY;
+  if (!key) log.info('Payments: off. Run: mingle billing setup');
+  else log.info(`Payments: on, ${key.includes('_test_') ? 'test mode' : 'LIVE mode'}. Prices: apps/server/src/entitlements.ts (see docs/PRICING.md).`);
+  return 0;
+}
+
 // ------------------------------------------------------------------ health
 
 export async function health(flags) {
@@ -403,6 +466,7 @@ export async function health(flags) {
   if (!ok && flags.alert) await alert(s.ALERT_WEBHOOK_URL, 'Mingle is down', urls.join(', '));
   log.info(`Email: ${s.SMTP_URL ? 'SMTP set up' : 'not set up (emails go to the log): mingle email setup'}`);
   log.info(`Alerts: ${s.ALERT_WEBHOOK_URL ? 'on' : 'off: mingle alerts setup'}`);
+  log.info(`Payments: ${s.STRIPE_SECRET_KEY ? (s.STRIPE_SECRET_KEY.includes('_test_') ? 'Stripe test mode' : 'Stripe live') : 'off: mingle billing setup'}`);
   const dir = backupDir(s);
   const last = fs.existsSync(dir) ? fs.readdirSync(dir).filter((n) => /^mingle-\d{8}-\d{6}\.dump$/.test(n)).sort().pop() : undefined;
   log.info(`Last backup: ${last ?? 'none yet: mingle backup, then mingle backup schedule'}`);

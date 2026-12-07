@@ -50,7 +50,11 @@ export function TeamPage() {
   return (
     <div className="stack">
       <h1>Team</h1>
-      <p className="muted">{details.usage.members} of {details.limits.maxMembers} members on the {details.limits.name} plan.</p>
+      <p className="muted">
+        {details.limits.teamMembers === null
+          ? `${details.usage.members} organisers on the ${details.plan.name} plan.`
+          : `${details.usage.members} of ${details.limits.teamMembers} organisers on the ${details.plan.name} plan.`}
+      </p>
       {error && <div className="error">{error}</div>}
 
       {isAdmin && (

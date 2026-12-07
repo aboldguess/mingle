@@ -245,3 +245,12 @@ th { color: var(--muted); font-weight: 500; }
 .cover-picker { min-height: 150px; border-radius: 10px; border: 1px dashed var(--border); background: var(--surface-2) center / cover no-repeat; display: flex; flex-direction: column; justify-content: space-between; align-items: flex-start; padding: 0.7rem; }
 .meeting-thumb { width: 44px; height: 28px; object-fit: cover; border-radius: 5px; }
 .table-wrap { overflow-x: auto; }
+
+/* Pricing: one-off event unlocks */
+.addon-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 0.6rem; }
+.addon-list li { padding: 0.5rem 0; border-top: 1px solid var(--border, rgb(0 0 0 / 0.08)); }
+.addon-list li:first-child { border-top: 0; }
+.unlocks { border: 1px dashed var(--border, rgb(0 0 0 / 0.15)); box-shadow: none; }
+.capacity-hint { display: block; margin-top: 0.2rem; }
+.locked-tool { font-size: 0.85rem; opacity: 0.85; }
+.addon-row { display: grid; grid-template-columns: 1fr auto; gap: 0.75rem; align-items: center; }

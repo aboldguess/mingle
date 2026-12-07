@@ -57,14 +57,66 @@ export interface Meeting {
   eventUrl?: string;
 }
 
+export type PlanId = 'free' | 'host' | 'pro';
+
+/** null means no limit. Mirrors apps/server/src/entitlements.ts. */
+export interface Limits {
+  delegatesPerEvent: number | null;
+  breakoutRooms: number | null;
+  teamMembers: number | null;
+  sponsorsPerEvent: number | null;
+  fileRetentionDays: number | null;
+}
+
 export interface PlanInfo {
-  id: 'free' | 'pro' | 'business';
+  id: PlanId;
   name: string;
-  maxParticipants: number;
-  maxMeetingMinutes: number;
-  maxMembers: number;
-  monthlyPriceUsd: number;
+  tagline: string;
+  monthlyPence: number;
+  annualPence: number;
+  limits: Limits;
   features: string[];
+  highlights: Array<{ text: string; soon: boolean }>;
+}
+
+export interface AddonInfo {
+  id: string;
+  name: string;
+  description: string;
+  pricePence: number;
+  stackable: boolean;
+  /** False while the feature it unlocks is still being built: shown as coming soon. */
+  available: boolean;
+  pass: boolean;
+}
+
+export interface PlansResponse {
+  billingEnabled: boolean;
+  currency: 'gbp';
+  plans: PlanInfo[];
+  addons: AddonInfo[];
+}
+
+/** What one event includes, for its organiser. */
+export interface EventEntitlementsInfo {
+  billingEnabled: boolean;
+  plan: { id: PlanId; name: string };
+  entitlements: { plan: PlanId; pass: boolean; limits: Limits; features: string[] };
+  capacity: number | null;
+  doorLimit: number | null;
+  registrations: number;
+  bought: Array<{ addon: string; name: string; quantity: number; paidAt: string | null; amountPence: number }>;
+  offers: AddonInfo[];
+}
+
+/** £19, £9.50. */
+export function pounds(pence: number): string {
+  return pence % 100 === 0 ? `£${pence / 100}` : `£${(pence / 100).toFixed(2)}`;
+}
+
+/** "50", or "No limit". */
+export function limitText(n: number | null, unit = ''): string {
+  return n === null ? 'No limit' : `${n.toLocaleString('en-GB')}${unit}`;
 }
 
 export interface OrgDetails {
@@ -73,13 +125,14 @@ export interface OrgDetails {
     name: string;
     slug: string;
     plan: string;
-    effectivePlan: PlanInfo['id'];
+    effectivePlan: PlanId;
     subscriptionStatus: string | null;
     currentPeriodEnd: string | null;
     membersOnlyMeetings: boolean;
   };
   role: Role;
-  limits: Omit<PlanInfo, 'id'>;
+  plan: PlanInfo;
+  limits: Limits;
   usage: { members: number };
   billingEnabled: boolean;
 }
@@ -96,6 +149,8 @@ export interface JoinResult {
   /** The stage starts roped off for everyone but presenters. */
   stageRestricted?: boolean;
   planLimitEndsAt: string | null;
+  /** What this event includes, so the venue can quietly lock paid extras for the organiser. */
+  entitlements?: { plan: PlanId; pass: boolean; features: string[]; breakoutRooms: number | null };
 }
 
 export function formatWhen(iso: string | null): string {

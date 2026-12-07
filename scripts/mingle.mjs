@@ -53,6 +53,8 @@ ${c.bold('Look after it')}
   mingle email test <address>    Send a test email from the running app
   mingle alerts setup            Get a phone or Slack/Discord alert when something breaks
   mingle alerts test
+  mingle billing setup           Take payments with Stripe (paste your secret key; test mode first)
+  mingle billing status
 
 ${c.bold('Start automatically')}
   mingle service install [--port n] [--localhost|--lan]   launchd (macOS), systemd (Linux), Startup (Windows)
@@ -147,6 +149,12 @@ async function main(argv) {
       const m = await ops();
       if (sub === 'setup') return m.emailSetup(flags);
       if (sub === 'test') return m.emailTest(flags, arg);
+      break;
+    }
+    case 'billing': {
+      const m = await ops();
+      if (sub === 'setup') return m.billingSetup(flags);
+      if (sub === 'status' || !sub) return m.billingStatus();
       break;
     }
     case 'alerts': {

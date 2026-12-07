@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { EventUnlocks } from '../components/EventUnlocks';
 import { Logo } from '../components/Logo';
 import { useSession } from '../session';
 
@@ -75,6 +76,8 @@ function generatedCover(code: string) {
 /** The public page for an event: what, when, who's hosting, and a register button. */
 export function EventPage() {
   const { code = '' } = useParams();
+  const [searchParams] = useSearchParams();
+  const unlockParam = searchParams.get('unlock');
   const { me, loading } = useSession();
   const [ev, setEv] = useState<PublicEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -204,6 +207,7 @@ export function EventPage() {
               )}
             </div>
           )}
+          {ev.isHost && <EventUnlocks code={ev.code} justPaid={unlockParam === 'success'} />}
           {ev.description && <div className="event-description">{ev.description}</div>}
           <div className="row">
             <a className="btn btn-sm" href={`/api/events/${ev.code}/calendar.ics`}>Add to calendar</a>

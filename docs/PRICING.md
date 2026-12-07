@@ -1,6 +1,6 @@
 # Mingle pricing and entitlements
 
-Status: proposal for Phil to sign off (2026-12-07). Supersedes the price table in
+Status: prices agreed by Phil on 2026-12-07. Supersedes the price table in
 [ROADMAP.md](ROADMAP.md) section 6, rows 1 and 2. The code's single source of truth is
 `apps/server/src/entitlements.ts`; this page and that file must agree.
 
@@ -57,15 +57,14 @@ venue and catering.
 | Passport, business cards, connections book | Yes | Yes | Yes |
 | LinkedIn on your card and connection requests | Yes | Yes | Yes |
 | Public event page and registration | Yes | Yes | Yes |
-| Registration questions | 1 | 3 | 3 |
 | Co-hosts, speakers, sponsor badges | Yes | Yes | Yes |
 | Team members (organisers in the organisation) | 3 | 10 | No limit |
 | Event branding (name, colours, logo on the venue) | Mingle look | Yes | Yes |
 | "Made with Mingle" sign in the lobby | Shown | Removed | Removed |
 | Debrief pack (every slide deck and whiteboard, downloadable by delegates afterwards) | Add-on | Yes | Yes |
 | Files kept after the event | 30 days | 1 year | While subscribed |
-| Attendee list export (CSV) | Add-on | Yes | Yes |
-| Sponsors with booths and lead reports (chunk 7) | Add-on | 2 per event | No limit |
+| Attendee list and CSV export | Yes | Yes | Yes |
+| Sponsors with booths and lead reports (chunk 7) | No | 2 per event | No limit |
 | Event analytics and CRM export (chunks 3 and 4) | No | Basic | Full |
 | Support | Community | Email | Priority email |
 
@@ -116,9 +115,16 @@ regulars, and the biggest pass is still a fraction of a single room hire.
 | Plans and unlocks for the pricing page | `GET /api/plans` |
 | Stripe settings | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` in `.mingle/settings.env` (see SELF_HOSTING.md). Price ids are optional: without them the server sends the prices from `entitlements.ts` to Stripe directly. |
 
-## Open questions for Phil
+## Decided
 
-1. **Price level.** Recommended: Host £19, Pro £59, unlocks £5 to £9, Event Pass from £29. The
-   earlier roadmap numbers were Host £29, Pro £99 and passes from £49.
-2. **Free delegate cap.** 50 is recommended (earlier proposal: 25). It covers most meetups, and it
-   costs us about £5 per two-hour event on LiveKit Cloud.
+- 2026-12-07: Phil chose Host £19, Pro £59, unlocks £5 to £9 and Event Pass from £29, with Free up
+  to 50 delegates. The 40-minute free cut-off and per-seat billing are gone.
+
+## What is enforced today, and what is waiting for its feature
+
+| Limit or feature | Today |
+| --- | --- |
+| Delegates per event | Enforced at registration (public page) and at the door with grace. |
+| Team members | Enforced when inviting. |
+| Branding | The in-venue signage tool is locked with a one-line hint on Free. |
+| Breakout rooms, venues, debrief pack, signage, sponsors, analytics | Limits are defined; enforced when each feature lands. Their unlocks show "coming soon" until then. |
