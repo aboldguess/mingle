@@ -14,6 +14,9 @@ Plain `docker compose up --build` still works too; the host tool just adds the c
 
 ## Mac mini (Apple Silicon M1/M2/M4, or Intel)
 
+New to Terminal? Follow **[MAC_SETUP.md](MAC_SETUP.md)**: every step from opening Terminal to Mingle
+in your browser, plus fixes for common errors. The short version:
+
 1. Get the code. A fresh Mac needs Apple's command line tools for `git`:
 
    ```bash
@@ -26,8 +29,11 @@ Plain `docker compose up --build` still works too; the host tool just adds the c
    (anything already installed is left alone), then runs `./mingle doctor`:
 
    ```bash
-   ./scripts/setup-mac.sh
+   ./scripts/setup-mac.sh          # from the mingle folder; the ./ is required
    ```
+
+   `zsh: command not found` means the `./` was missed (or you're in the wrong folder: `cd ~/mingle`).
+   `permission denied` means the file lost its executable flag: run `bash scripts/setup-mac.sh`.
 
    The first time Docker Desktop opens, accept its terms. Already using OrbStack or Colima? Add
    `--no-docker`; anything that gives you a working `docker` command is fine.

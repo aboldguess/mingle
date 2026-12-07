@@ -74,7 +74,7 @@ async function doctor() {
   };
   const [major, minor] = process.versions.node.split('.').map(Number);
   check(major > 20 || (major === 20 && minor >= 11), `Node.js ${process.versions.node}`, 'Node 20.11 or newer is needed');
-  check(Boolean(which('docker')), 'Docker CLI installed', isMac ? 'scripts/setup-mac.sh' : isWindows ? 'scripts\\setup-windows.ps1' : 'scripts/setup-linux.sh');
+  check(Boolean(which('docker')), 'Docker CLI installed', isMac ? './scripts/setup-mac.sh' : isWindows ? 'scripts\\setup-windows.ps1' : './scripts/setup-linux.sh');
   const dockerUp = which('docker') && capture('docker', ['info'], { timeout: 20000 }).code === 0;
   check(dockerUp, 'Docker is running', 'start Docker Desktop (or: sudo systemctl start docker)');
   check(dockerUp && capture('docker', ['compose', 'version']).code === 0, 'Docker Compose v2', 'update Docker');

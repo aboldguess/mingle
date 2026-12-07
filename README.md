@@ -79,9 +79,11 @@ narrow it), generates a private LiveKit secret, and can start a Cloudflare tunne
 ./mingle service install       # start at boot/login (launchd, systemd or Windows Startup)
 ```
 
-Setting up a **Mac mini**, Raspberry Pi or Windows box from scratch: `scripts/setup-mac.sh`,
-`scripts/setup-linux.sh` or `scripts\setup-windows.ps1` install Docker, Node and cloudflared for you.
-Guides: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
+Setting up a **Mac mini**, Raspberry Pi or Windows box from scratch: `./scripts/setup-mac.sh`,
+`./scripts/setup-linux.sh` or `scripts\setup-windows.ps1` install Docker, Node and cloudflared for you.
+Run them from the mingle folder and keep the `./`. Step-by-step Mac guide for beginners:
+[docs/MAC_SETUP.md](docs/MAC_SETUP.md). More: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and
+[docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 
 Tips:
 
