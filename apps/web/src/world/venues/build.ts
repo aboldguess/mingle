@@ -29,6 +29,9 @@ export interface Board {
   x: number;
   z: number;
   label: string;
+  /** The slide screen hanging beside the whiteboard; its material map is swapped for a deck. */
+  screen: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  screenIdle: THREE.Texture;
 }
 
 /** A booth slot as built: where it is and the meshes the booth code dresses. */
@@ -58,6 +61,8 @@ export interface Venue {
   /** The main hall's giant screen; its material map is swapped for live video. */
   screen: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   screenIdle: THREE.Texture;
+  /** The presenter's confidence monitor set into the podium desk: mirrors the big screen. */
+  podiumMonitor: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   /** The main hall's stage, podium and the area the velvet rope closes off. */
   stage: { hall: string; rect: Rect; top: number; apron: Rect; presenterSpot: THREE.Vector2 };
   zoneAt(x: number, z: number, feetY: number): Zone;
@@ -69,7 +74,7 @@ export interface Venue {
   /** Floor plan outline for the minimap. */
   plan: Rect;
   rooms: Array<{ id: string; label: string; kind: RoomDef['kind']; rect: Rect }>;
-  /** Shared whiteboards, one per breakout room, keyed by room id. */
+  /** Shared whiteboards (each with a slide screen beside it), one per breakout room, keyed by room id. */
   boards: Record<string, Board>;
   /** Discussion-group tables, in the order groups are assigned. */
   groupTables: THREE.Vector2[];
@@ -125,6 +130,7 @@ export function buildVenue(def: VenueDef): Venue {
   const boards: Record<string, Board> = {};
   let screen: Venue['screen'] | null = null;
   let screenIdle: THREE.Texture | null = null;
+  let podiumMonitor: Venue['podiumMonitor'] | null = null;
   let rope: THREE.Group | null = null;
 
   for (const room of def.rooms) {
@@ -135,11 +141,12 @@ export function buildVenue(def: VenueDef): Venue {
       const built = buildHall(ctx, room, room.stage, def);
       screen = built.screen;
       screenIdle = built.screenIdle;
+      podiumMonitor = built.podiumMonitor;
       rope = built.rope;
     }
     if (room.breakout) boards[room.id] = buildBreakout(ctx, room, frameMat, def.rooms);
   }
-  if (!screen || !screenIdle || !rope) throw new Error(`Venue ${def.id} needs a main hall with a stage`);
+  if (!screen || !screenIdle || !podiumMonitor || !rope) throw new Error(`Venue ${def.id} needs a main hall with a stage`);
 
   // ---------- Props ----------
   const brandSigns: { logo: Array<{ mat: THREE.MeshBasicMaterial; def: Extract<PropDef, { type: 'logo' }> }>; sponsor: Array<{ mat: THREE.MeshToonMaterial; def: Extract<PropDef, { type: 'banner' }> }> } = { logo: [], sponsor: [] };
@@ -195,6 +202,7 @@ export function buildVenue(def: VenueDef): Venue {
     boxes,
     screen,
     screenIdle,
+    podiumMonitor,
     stage: st,
     zoneAt,
     kindOf,
@@ -345,6 +353,12 @@ function buildHall({ group, addBox }: Ctx, room: RoomDef, s: StageDef, def: Venu
   desk.position.set(spotXY.x, s.top + 1.12, (P.minZ + P.maxZ) / 2);
   desk.rotation.x = 0.28; // slopes down towards the speaker
   group.add(desk);
+  // A little confidence monitor set into the desk, so the speaker sees the slide without turning round.
+  const podiumMonitor = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.405), new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false }));
+  podiumMonitor.position.set(spotXY.x, s.top + 1.155, (P.minZ + P.maxZ) / 2);
+  podiumMonitor.rotation.set(-Math.PI / 2 + 0.28, Math.PI, 0, 'YXZ');
+  podiumMonitor.name = 'podiumMonitor';
+  group.add(podiumMonitor);
   const podiumFront = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.34), new THREE.MeshBasicMaterial({ map: plaque('SPEAKER', '#e8dcc0', 512, 192, '700 92px system-ui, sans-serif'), transparent: true }));
   podiumFront.position.set(spotXY.x, s.top + 0.78, P.maxZ + 0.01);
   group.add(podiumFront);
@@ -388,7 +402,8 @@ function buildHall({ group, addBox }: Ctx, room: RoomDef, s: StageDef, def: Venu
   }
   group.add(rope);
 
-  // Big screen on the back wall.
+  // Big screen on the back wall. Its size lives in the venue definition
+  // (StageDef.screen); the hall's height there must leave room above it.
   const screenW = s.screen.width;
   const screenH = screenW * (9 / 16);
   const bottom = s.screen.bottom ?? 2.2;
@@ -439,9 +454,12 @@ function buildHall({ group, addBox }: Ctx, room: RoomDef, s: StageDef, def: Venu
   stageLight.target.position.set(spotXY.x * 0.5, 1, spotXY.y);
   group.add(stageLight, stageLight.target);
 
+  if (import.meta.env?.DEV && bottom + screenH + screenW * 0.021 > room.height) console.warn(`${def.id}: the big screen pokes through the ${room.label} ceiling`);
+
   return {
     screen,
     screenIdle,
+    podiumMonitor,
     rope,
   };
 }
@@ -493,15 +511,19 @@ function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Mat
     rug.position.set(cx, 0.01, cz0);
     group.add(rug);
   }
-  // A whiteboard on one wall.
+  // A whiteboard on one wall, with a slide screen beside it (board on the
+  // left, screen on the right as you face the wall).
   const canvas = document.createElement('canvas');
   canvas.width = BOARD_W;
   canvas.height = BOARD_H;
   clearBoard(canvas, room.label);
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
-  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(3.35, 1.95, 0.05), frameMat);
+  const alongX = b.board === 'minZ' || b.board === 'maxZ';
+  const wallLen = alongX ? r.maxX - r.minX : r.maxZ - r.minZ;
+  const panelW = Math.min(2.9, (wallLen - 0.9) / 2);
+  const panelH = panelW * (9 / 16);
+  const offset = panelW / 2 + 0.1;
   const inward = b.board === 'minX' || b.board === 'minZ' ? 1 : -1;
   const edge0 = b.board === 'minX' ? r.minX : b.board === 'maxX' ? r.maxX : b.board === 'minZ' ? r.minZ : r.maxZ;
   // A wall centred on this edge (shared with the next room) is half inside the room: hang the board on its face.
@@ -512,22 +534,43 @@ function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Mat
     return o.id !== room.id && side?.center && o.rect[OPP[b.board]] === edge0;
   });
   const edge = edge0 + (centred ? inward * WALL / 2 : 0);
-  let bx: number;
-  let bz: number;
-  if (b.board === 'minZ' || b.board === 'maxZ') {
-    bx = cx;
-    bz = edge + inward * 0.06;
-    boardFrame.position.set(cx, 1.85, edge + inward * 0.02);
-  } else {
-    bx = edge + inward * 0.06;
-    bz = cz0;
-    boardFrame.position.set(edge + inward * 0.02, 1.85, cz0);
-    boardFrame.rotation.y = Math.PI / 2;
-  }
-  board.position.set(bx, 1.85, bz);
-  board.rotation.y = FACE_IN[b.board];
-  group.add(boardFrame, board);
-  return { canvas, texture, x: bx, z: bz, label: room.label };
+  // Facing the wall (direction d = -inward along its axis), your right is (-dz, dx).
+  const d = alongX ? [0, -inward] : [-inward, 0];
+  const right = [-d[1]!, d[0]!];
+  const mid = alongX ? cx : cz0;
+  /** Hang a panel `dist` out from the wall, `shift` metres to your right as you face it. */
+  const hang = (m: THREE.Object3D, shift: number, dist: number) => {
+    const along = mid + shift * (alongX ? right[0]! : right[1]!);
+    if (alongX) m.position.set(along, 1.85, edge + inward * dist);
+    else m.position.set(edge + inward * dist, 1.85, along);
+    m.rotation.y = FACE_IN[b.board];
+  };
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(panelW + 0.15, panelH + 0.15, 0.05), frameMat);
+  hang(board, -offset, 0.06);
+  hang(boardFrame, -offset, 0.02);
+  const screenIdle = podScreenIdle(room.label);
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), new THREE.MeshBasicMaterial({ map: screenIdle, toneMapped: false }));
+  screen.name = `${room.id}Screen`;
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(panelW + 0.15, panelH + 0.15, 0.08), toon('#15171c'));
+  hang(screen, offset, 0.07);
+  hang(bezel, offset, 0.02);
+  group.add(boardFrame, board, bezel, screen);
+  return { canvas, texture, x: board.position.x, z: board.position.z, label: room.label, screen, screenIdle };
+}
+
+function podScreenIdle(label: string): THREE.CanvasTexture {
+  return canvasTexture(960, 540, (ctx, w, h) => {
+    ctx.fillStyle = '#20252e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#efe6d4';
+    ctx.font = '700 64px system-ui, sans-serif';
+    ctx.fillText(`${label} screen`, w / 2, h * 0.45);
+    ctx.fillStyle = 'rgba(255,255,255,0.75)';
+    ctx.font = '500 34px system-ui, sans-serif';
+    ctx.fillText('Press L to put slides or a file up here', w / 2, h * 0.62);
+  });
 }
 
 /** Wipe a whiteboard back to blank, with a faint label in the corner. */

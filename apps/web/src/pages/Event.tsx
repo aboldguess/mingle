@@ -4,6 +4,7 @@ import { api } from '../api';
 import { EventUnlocks } from '../components/EventUnlocks';
 import { Logo } from '../components/Logo';
 import { useSession } from '../session';
+import { EventFiles } from '../components/EventFiles';
 
 export interface PublicEvent {
   code: string;
@@ -214,6 +215,7 @@ export function EventPage() {
             <button className="btn btn-sm" onClick={share}>{copied ? 'Link copied!' : 'Share event'}</button>
             <Link className="btn btn-sm" to="/play">Try the venue first</Link>
           </div>
+          <EventFiles code={ev.code} status={over ? 'ended' : ev.status} signedIn={Boolean(me)} />
         </section>
 
         <aside className="event-side card stack">

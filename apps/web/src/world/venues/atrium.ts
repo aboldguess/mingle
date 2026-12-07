@@ -24,14 +24,15 @@ export const ATRIUM: VenueDef = {
       height: 7,
       floor: { type: 'checker', a: '#e4dccd', b: '#ebe5d9' },
       walls: { type: 'panel', base: '#e9e5dd', stripe: '#c4ae8c' },
-      sides: { minX: {}, maxX: {}, maxZ: {}, minZ: { center: true, doors: [[-4, 4]], height: 13, lintel: 5 } },
+      sides: { minX: {}, maxX: {}, maxZ: {}, minZ: { center: true, doors: [[-4, 4]], height: 23, lintel: 5 } },
     },
     {
       id: 'auditorium',
       label: 'Auditorium',
       kind: 'hall',
       rect: { minX: -18, maxX: 18, minZ: -34, maxZ: 0 },
-      height: 13,
+      // Tall enough for the full-width screen and its frame, with a little air above.
+      height: 23,
       floor: { type: 'carpet', a: '#363a45', b: '#4a5060' },
       walls: { type: 'panel', base: '#2e333d', stripe: '#7c6a52' },
       sides: { minX: {}, maxX: {}, minZ: {} },
@@ -40,7 +41,8 @@ export const ATRIUM: VenueDef = {
         top: 1.1,
         steps: [-9, 0, 9],
         podium: { minX: 5, maxX: 6.2, minZ: -28.2, maxZ: -27.4 },
-        screen: { width: 19 },
+        // As wide as the hall bar a metre each side, so slides read from the back row.
+        screen: { width: 34, bottom: 1.4 },
         apron: { minX: -18, maxX: 18, minZ: -34, maxZ: -22.6 },
         seats: { z0: -20, rows: 7, dz: 2.3, blocks: [[-14.5, -2.5], [2.5, 14.5]] },
         ceiling: '#23272f',

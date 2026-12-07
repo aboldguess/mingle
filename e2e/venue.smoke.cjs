@@ -221,18 +221,73 @@ async function until(page, fn, arg, what, timeout = 30000) {
   await host.waitForTimeout(2000);
   await host.screenshot({ path: `${SHOTS}/venue-keynote.png` });
 
-  // Slides: the presenter uploads a PowerPoint deck and flicks to slide 2.
+  // Slides: the presenter opens the podium controls, uploads a deck (PDF or PowerPoint) and flicks to slide 2.
   if (process.env.DECK) {
-    await guest.setInputFiles('input[type=file][accept*=pdf]', process.env.DECK);
-    await guest.waitForSelector('.slide-bar:has-text("Slide 1 of")', { timeout: 60000 });
+    await guest.keyboard.press('KeyL');
+    await guest.waitForSelector('.screen-library');
+    await guest.setInputFiles('.screen-controls input[type=file]', process.env.DECK);
+    await guest.waitForSelector('.screen-bar:has-text("Slide 1 of")', { timeout: 90000 });
+    check(await guest.locator('.screen-bar .key-hint:has-text("Page Down")').isVisible(), 'the podium shows the Page Up / Page Down keys');
     await guest.keyboard.press('PageDown');
-    await guest.waitForSelector('.slide-bar:has-text("Slide 2 of")');
-    await until(host, () => [...window.__mingleSession.room.remoteParticipants.values()].some((p) => [...p.trackPublications.values()].some((t) => t.trackName === 'slides' && t.isSubscribed)), null, 'slides to reach the host', 20000);
+    await guest.waitForSelector('.screen-bar:has-text("Slide 2 of")');
+    await until(host, () => window.__mingleWorld.venue.screen.material.map?.isCanvasTexture === true, null, 'slides on the host big screen', 30000);
     check(true, 'uploaded slides go on the big screen for everyone');
-    await W(host, () => { const w = window.__mingleWorld; w.pos.set(-2, 0, -12); w.yaw = -0.12; w.pitch = 0.2; });
+    // Jump straight to a slide from the strip.
+    await guest.click('.slide-chip:has-text("1")');
+    await guest.waitForSelector('.screen-bar:has-text("Slide 1 of")');
+    await guest.click('.slide-chip:has-text("2")');
+    await W(host, () => { const w = window.__mingleWorld; w.pos.set(-2, 0, -12); w.yaw = -0.05; w.pitch = 0.32; });
     await host.waitForTimeout(3000);
     await host.screenshot({ path: `${SHOTS}/venue-slides.png` });
     await guest.screenshot({ path: `${SHOTS}/presenter-view.png` });
+    // Scroll to zoom, sniper style.
+    await host.mouse.move(550, 300);
+    for (let i = 0; i < 6; i++) await host.mouse.wheel(0, -200);
+    await until(host, () => window.__mingleWorld.zoom > 2, null, 'scroll zoom');
+    await host.waitForTimeout(800);
+    await host.screenshot({ path: `${SHOTS}/venue-zoom.png` });
+    check(true, 'the scroll wheel zooms the view');
+    await host.keyboard.press('KeyZ');
+    await until(host, () => window.__mingleWorld.zoom === 1, null, 'zoom reset');
+    // The slides stay up when the presenter walks away.
+    await guest.keyboard.press('Escape');
+    await W(guest, () => window.__mingleWorld.teleport(3, -12, 0));
+    await host.waitForTimeout(1500);
+    check(await W(host, () => window.__mingleWorld.venue.screen.material.map?.isCanvasTexture === true), 'slides stay on the big screen after the presenter steps down');
+    // A late arrival sees them straight away (the server remembers what is showing).
+    const late = await mk();
+    await late.goto(url);
+    await late.waitForSelector('.studio', { timeout: 15000 });
+    await late.fill('input[placeholder="Your name"]', 'Late Larry').catch(() => {});
+    await late.click('button:has-text("Walk in")').catch(() => late.click('button:has-text("Open the venue")'));
+    await late.waitForSelector('.world-canvas', { timeout: 20000 });
+    await until(late, () => window.__mingleWorld.venue.screen.material.map?.isCanvasTexture === true, null, 'late arrival sees the slides', 30000);
+    check(true, 'late arrivals see the slides that are up');
+    await late.close();
+
+    // Pod screen: the same deck goes up beside the whiteboard in pod A.
+    await W(guest, () => window.__mingleWorld.teleport(-16, 27, 0));
+    await guest.waitForSelector('.screen-bar:has-text("Pod A screen")');
+    await guest.keyboard.press('KeyL');
+    await guest.click('.screen-file button:has-text("Show")');
+    await guest.waitForSelector('.screen-bar:has-text("Slide 1 of")', { timeout: 30000 });
+    await until(host, () => window.__mingleWorld.venue.podScreens.podA.mesh.material.map?.isCanvasTexture === true, null, 'pod screen to sync', 20000);
+    check(true, 'pod screens beside the whiteboards show slides for everyone');
+    await guest.keyboard.press('Escape');
+    await W(guest, () => { const w = window.__mingleWorld; w.teleport(-16, 25, 0); w.yaw = Math.PI; w.pitch = 0.08; });
+    await guest.keyboard.press('KeyB');
+    await guest.waitForSelector('.board-card');
+    const bc = await guest.locator('.board-card canvas').boundingBox();
+    await guest.mouse.move(bc.x + 60, bc.y + 60);
+    await guest.mouse.down();
+    await guest.mouse.move(bc.x + 260, bc.y + 160, { steps: 8 });
+    await guest.mouse.up();
+    await guest.click('button:has-text("Save to debrief pack")');
+    await guest.waitForSelector('text=Whiteboard saved to the debrief pack');
+    await guest.click('.board-card button:has-text("Done")');
+    check(true, 'a whiteboard can be saved to the debrief pack');
+    await guest.waitForTimeout(1500);
+    await guest.screenshot({ path: `${SHOTS}/pod-screen.png` });
   }
 
   // Host removes guest.

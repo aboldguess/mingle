@@ -11,6 +11,10 @@ export interface PlayerState {
   pitch: number;
 }
 
+/** Normal field of view, and how far the scroll-wheel zoom goes. */
+export const BASE_FOV = 72;
+export const MAX_ZOOM = 6;
+
 export interface WorldEvents {
   /** Local player moved enough that peers should hear about it. */
   onLocalState?: (s: PlayerState) => void;
@@ -20,6 +24,8 @@ export interface WorldEvents {
   /** A local shot landed on someone. */
   onHit?: (targetId: string) => void;
   onPointerLockChange?: (locked: boolean) => void;
+  /** The scroll-wheel zoom changed (1 = normal view). */
+  onZoomChange?: (zoom: number) => void;
   /** Someone else's projectile hit the local player (only trusted in solo mode; live mode uses messages). */
   onLocalHit?: (ownerId: string) => void;
   /** Tried to fire somewhere confetti isn't allowed (outside the lobby). */
@@ -58,7 +64,7 @@ export type WorldMode = 'play' | 'attract';
 
 export class World {
   readonly scene = new THREE.Scene();
-  readonly camera = new THREE.PerspectiveCamera(72, 1, 0.05, 200);
+  readonly camera = new THREE.PerspectiveCamera(BASE_FOV, 1, 0.05, 200);
   readonly renderer: THREE.WebGLRenderer;
   readonly venue: Venue;
   readonly localId: string;
@@ -114,6 +120,10 @@ export class World {
     this._advancedTouch = on;
     if (!on) this.pitch = 0;
   }
+  /** Scroll-wheel zoom, like a scope: 1 = normal, up to MAX_ZOOM. The view eases towards it. */
+  zoom = 1;
+  private shownZoom = 1;
+
   blasterColor: string;
 
   constructor(
@@ -135,6 +145,7 @@ export class World {
     this.scene.background = skyGradient(sky.top, sky.mid, sky.bottom);
     this.scene.fog = new THREE.Fog(sky.fog, sky.fogNear ?? 45, sky.fogFar ?? 110);
     this.zone = this.venue.def.defaultZone;
+    this.venue.podiumMonitor.material.map = this.venue.screenIdle;
     this.scene.add(this.venue.group);
     this.solid = this.venue.boxes;
 
@@ -227,13 +238,24 @@ export class World {
       this.keys.add(e.code);
       if (e.code === 'Space' && this.isLocked) e.preventDefault();
       if (e.code === 'KeyV' && !e.repeat) this.thirdPerson = !this.thirdPerson;
+      if (e.code === 'KeyZ' && !e.repeat) this.setZoom(1);
     };
     const onKeyUp = (e: KeyboardEvent) => this.keys.delete(e.code);
     const onBlur = () => this.keys.clear();
     const onMouseMove = (e: MouseEvent) => {
       if (!this.isLocked) return;
-      this.yaw -= e.movementX * this.mouseSensitivity;
-      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * this.mouseSensitivity, -1.45, 1.45);
+      // Zoomed in, the mouse slows down too, so aiming at a slide stays steady.
+      const k = this.mouseSensitivity / this.shownZoom;
+      this.yaw -= e.movementX * k;
+      this.pitch = THREE.MathUtils.clamp(this.pitch - e.movementY * k, -1.45, 1.45);
+    };
+    const onWheel = (e: WheelEvent) => {
+      // Only when the wheel is over the 3D view (or we're in mouse-look), so panels still scroll.
+      if (!this.inputEnabled || (!this.isLocked && e.target !== canvas)) return;
+      e.preventDefault();
+      // Trackpad pinches arrive as ctrl+wheel with small deltas; mouse wheels as ~100 per notch.
+      const delta = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+      this.setZoom(this.zoom * Math.exp(-delta * (e.ctrlKey ? 0.01 : 0.0025)));
     };
     const onMouseDown = (e: MouseEvent) => {
       if (this.touchMode) return; // taps fire from the touch layer; phones have no pointer lock
@@ -253,7 +275,9 @@ export class World {
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mousedown', onMouseDown);
     document.addEventListener('pointerlockchange', onLockChange);
+    document.addEventListener('wheel', onWheel, { passive: false });
     this.unbindInput = () => {
+      document.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onBlur);
@@ -262,6 +286,15 @@ export class World {
       document.removeEventListener('pointerlockchange', onLockChange);
       if (this.isLocked) document.exitPointerLock();
     };
+  }
+
+  /** Zoom the view (1 = normal). Snaps back to 1 when close, so it's easy to reset by scrolling out. */
+  setZoom(z: number) {
+    let next = THREE.MathUtils.clamp(z, 1, MAX_ZOOM);
+    if (next < 1.06) next = 1;
+    if (next === this.zoom) return;
+    this.zoom = next;
+    this.events.onZoomChange?.(next);
   }
 
   get isLocked() {
@@ -359,7 +392,8 @@ export class World {
 
   /** Show a video on the big screen, or null for the idle graphic. */
   setScreenVideo(video: HTMLVideoElement | null) {
-    if (video === this.screenVideo) return;
+    // A canvas (slides) may be up with no video: taking it down still needs doing.
+    if (video === this.screenVideo && !(video === null && this.screenTex)) return;
     this.screenVideo = video;
     this.screenTex?.dispose();
     this.screenTex = null;
@@ -378,10 +412,12 @@ export class World {
       this.fitScreen(16 / 9);
     }
     mat.needsUpdate = true;
+    this.syncPodiumMonitor();
   }
 
-  /** Use a canvas on the big screen (the demo keynote uses this). */
+  /** Use a canvas on the big screen (slides, and the demo keynote). */
   setScreenCanvas(canvas: HTMLCanvasElement) {
+    if (this.screenTex instanceof THREE.CanvasTexture && this.screenTex.image === canvas) return;
     this.screenVideo = null;
     this.screenTex?.dispose();
     const tex = new THREE.CanvasTexture(canvas);
@@ -390,6 +426,39 @@ export class World {
     this.venue.screen.material.map = tex;
     this.venue.screen.material.needsUpdate = true;
     this.fitScreen(canvas.width / canvas.height);
+    this.syncPodiumMonitor();
+  }
+
+  /** The podium's confidence monitor shows whatever the big screen shows. */
+  private syncPodiumMonitor() {
+    const mat = this.venue.podiumMonitor.material;
+    mat.map = this.venue.screen.material.map;
+    mat.needsUpdate = true;
+  }
+
+  private podTex: Record<string, THREE.CanvasTexture> = {};
+
+  /** Put a canvas (a slide) on a breakout room's screen, or null for its idle card. */
+  setPodScreen(pod: string, canvas: HTMLCanvasElement | null) {
+    const board = this.venue.boards[pod];
+    if (!board) return;
+    const { screen: mesh, screenIdle: idle } = board;
+    const current = this.podTex[pod];
+    if (canvas && current?.image === canvas) {
+      current.needsUpdate = true;
+      return;
+    }
+    current?.dispose();
+    delete this.podTex[pod];
+    if (canvas) {
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.podTex[pod] = tex;
+      mesh.material.map = tex;
+    } else {
+      mesh.material.map = idle;
+    }
+    mesh.material.needsUpdate = true;
   }
 
   refreshScreenCanvas() {
@@ -492,6 +561,14 @@ export class World {
     if (mascot) mascot.rotation.y += dt * 0.3;
     this.venue.tick(dt);
     if (this.screenTex instanceof THREE.CanvasTexture && this.frame % 4 === 0) this.screenTex.needsUpdate = true;
+    if (Math.abs(this.shownZoom - this.zoom) > 0.001) {
+      this.shownZoom += (this.zoom - this.shownZoom) * Math.min(1, dt * 12);
+      if (Math.abs(this.shownZoom - this.zoom) < 0.002) this.shownZoom = this.zoom;
+      // Narrow the field of view: the same thing a telephoto lens (or a scope) does.
+      const half = THREE.MathUtils.degToRad(BASE_FOV / 2);
+      this.camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(half) / this.shownZoom));
+      this.camera.updateProjectionMatrix();
+    }
     this.renderer.render(this.scene, this.camera);
   }
 

@@ -444,6 +444,9 @@ export function BoardEditor(props: {
   paintInto: (canvas: HTMLCanvasElement) => void;
   onStroke: (s: Stroke) => void;
   onClear: () => void;
+  /** Keep a copy of the board (in the event's debrief pack). */
+  onSave?: () => void;
+  saveLabel?: string;
   onClose: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -510,6 +513,7 @@ export function BoardEditor(props: {
           </select>
           <span style={{ flex: 1 }} />
           <button className="btn btn-sm" onClick={props.onClear}>Wipe board</button>
+          {props.onSave && <button className="btn btn-sm" onClick={props.onSave}>{props.saveLabel ?? 'Save'}</button>}
           <button className="btn btn-sm btn-primary" onClick={props.onClose}>Done</button>
         </div>
       </div>

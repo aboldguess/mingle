@@ -14,8 +14,11 @@ import { roomNameFor, type JoinClaims } from '../services/livekit.js';
 import { loadMeeting, readGuestIdentity } from './meetings.js';
 
 export const MAX_FILE_BYTES = MAX_DECK_BYTES;
-export const SCREEN_IDS = ['main', 'podA', 'podB'] as const;
-export type ScreenId = (typeof SCREEN_IDS)[number];
+/** 'main' for the big screen, or the id of the breakout room (from the venue) whose screen it is. */
+export type ScreenId = string;
+const SCREEN_ID = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+/** No venue has anything like this many breakout rooms; it just stops the column growing without bound. */
+const MAX_SCREENS = 40;
 
 const MB = 1024 * 1024;
 /**
@@ -448,8 +451,8 @@ export const fileRoutes: FastifyPluginAsync = async (app) => {
 
   app.put<{ Params: { code: string; screen: string } }>('/meetings/:code/screens/:screen', { config: { rateLimit: { max: 240, timeWindow: '1 minute' } } }, async (req) => {
     const v = await viewer(req, req.params.code);
-    const screen = req.params.screen as ScreenId;
-    if (!SCREEN_IDS.includes(screen)) throw notFound('No such screen');
+    const screen: ScreenId = req.params.screen;
+    if (!SCREEN_ID.test(screen)) throw notFound('No such screen');
     if (!v.inRoom && !v.isHost) throw forbidden('Join the event to change a screen');
     if (screen === 'main') {
       const stageOpen = v.meeting.presenterEmails.length === 0;
@@ -462,6 +465,7 @@ export const fileRoutes: FastifyPluginAsync = async (app) => {
       await db.update(meetings).set({ screens: sql`${meetings.screens} - ${screen}::text` }).where(eq(meetings.id, v.meeting.id));
       return { screen, state: null };
     }
+    if (!(screen in (v.meeting.screens ?? {})) && Object.keys(v.meeting.screens ?? {}).length >= MAX_SCREENS) throw badRequest('Too many screens', 'too_many_screens');
     const f = await loadFile(v, body.fileId);
     if (!f.showable) throw badRequest('That file can’t go on a screen', 'not_showable');
     const state: ScreenState = { fileId: f.id, page: body.page, by: v.name, at: new Date().toISOString() };

@@ -19,6 +19,7 @@ import { cleanInterests } from './match';
 import type { Stroke } from './whiteboard';
 import { maskText } from './filter';
 import { normaliseLinkedIn } from '../linkedin';
+import { isScreenId, type ScreenId } from './screens';
 
 /**
  * Glue between the 3D world and a LiveKit room:
@@ -62,7 +63,21 @@ type Msg =
   /** Host only: rope off the stage so only these people (and hosts) can present. */
   | { t: 'stage'; locked: boolean; presenters: string[]; revoked?: string[] }
   /** Host only: hush the audience (auditorium mics off, their voices silenced). */
-  | { t: 'hush'; on: boolean };
+  | { t: 'hush'; on: boolean }
+  /**
+   * What a screen shows: a stored event file and slide (f null = take it down).
+   * `re` marks a repeat for newcomers from whoever last set it.
+   */
+  | { t: 'scr'; s: ScreenId; f: string | null; p: number; n?: string; ty?: 'pdf' | 'image'; mi?: string; re?: boolean };
+
+/** A screen update as the venue applies it. */
+export interface ScreenMsg {
+  fileId: string;
+  page: number;
+  name: string;
+  screenType: 'pdf' | 'image';
+  mime: string;
+}
 
 export interface Profile {
   tag: string;
@@ -126,6 +141,8 @@ export interface SessionEvents {
   onBooth?: (booth: BoothState) => void;
   /** Someone dropped their card in the bowl of a booth we staff. */
   onLead?: (slot: string, card: Card) => void;
+  /** Someone changed what a screen shows (null = took it down). */
+  onScreen?: (screen: ScreenId, show: ScreenMsg | null, byName: string) => void;
 }
 
 const TOPIC = 'mingle';
@@ -194,6 +211,10 @@ export class WorldSession {
   /** People this viewer blocked: hidden, silent and ignored, for this viewer only. */
   readonly blocked = new Set<string>();
   private lastHushMute = 0;
+  /** Screens we last set, repeated to newcomers. */
+  private myScreens = new Map<ScreenId, Msg>();
+  /** Slides on the big screen (drawn locally); a real screen share still wins. */
+  private slides: { canvas: HTMLCanvasElement; by: string } | null = null;
 
   constructor(
     readonly room: Room,
@@ -288,6 +309,33 @@ export class WorldSession {
       this.send(this.stageMsg(), true);
       if (this.hushed) this.send({ t: 'hush', on: true }, true);
     }
+    for (const m of this.myScreens.values()) this.send({ ...m, re: true } as Msg, true);
+  }
+
+  /** Tell everyone what a screen now shows (null = take it down). */
+  sendScreen(screen: ScreenId, show: ScreenMsg | null) {
+    const msg: Msg = show
+      ? { t: 'scr', s: screen, f: show.fileId, p: show.page, n: show.name.slice(0, 120), ty: show.screenType, mi: show.mime }
+      : { t: 'scr', s: screen, f: null, p: 0 };
+    if (show) this.myScreens.set(screen, msg);
+    else this.myScreens.delete(screen);
+    this.send(msg, true);
+  }
+
+  /** Slides drawn locally for the big screen, or null. */
+  setSlides(canvas: HTMLCanvasElement | null, by = '') {
+    this.slides = canvas ? { canvas, by } : null;
+    this.updateScreen();
+  }
+
+  /** May this person change a screen? Presenters on stage (or hosts) for the big one; anyone in the pod for a pod's. */
+  mayControlScreen(id: string, screen: ScreenId, repeat = false): boolean {
+    const p = id === this.room.localParticipant.identity ? this.room.localParticipant : this.room.remoteParticipants.get(id);
+    if (!p) return false;
+    if (this.isHost(p)) return true;
+    const zone = this.world.zoneOf(id);
+    if (screen === 'main') return this.canPresent(id) && (repeat || zone === 'stage');
+    return repeat || zone === screen;
   }
 
   private stageMsg(): Msg {
@@ -616,6 +664,20 @@ export class WorldSession {
       case 'wbx':
         if (typeof msg.b === 'string' && Object.hasOwn(this.world.venue.boards, msg.b)) this.events.onBoardClear?.(msg.b);
         break;
+      case 'scr': {
+        if (!isScreenId(msg.s) || (msg.s !== 'main' && !this.world.venue.boards[msg.s]) || !this.mayControlScreen(p.identity, msg.s, Boolean(msg.re))) return;
+        const page = Number.isInteger(msg.p) ? Math.max(0, Math.min(5000, msg.p)) : 0;
+        if (!msg.re) this.myScreens.delete(msg.s);
+        if (msg.f === null) {
+          this.events.onScreen?.(msg.s, null, p.name || 'Someone');
+          return;
+        }
+        if (typeof msg.f !== 'string' || !/^[0-9a-f-]{36}$/i.test(msg.f)) return;
+        const screenType = msg.ty === 'image' ? 'image' : 'pdf';
+        const mime = typeof msg.mi === 'string' && /^[a-z]+\/[a-z0-9.+-]+$/i.test(msg.mi) ? msg.mi : 'application/pdf';
+        this.events.onScreen?.(msg.s, { fileId: msg.f, page, name: typeof msg.n === 'string' ? maskText(msg.n.slice(0, 120), this.blockedWords) : 'Slides', screenType, mime }, p.name || 'Someone');
+        break;
+      }
       case 'k': {
         if (msg.to !== this.room.localParticipant.identity) return;
         const prof = this.profiles.get(p.identity) ?? { tag: '', contact: '' };
@@ -852,7 +914,7 @@ export class WorldSession {
     this.updateScreen();
   }
 
-  /** Screen share wins; otherwise the camera of whoever stands on stage; otherwise the idle card. */
+  /** Screen share wins; then slides; then the camera of whoever stands on stage; otherwise the idle card. */
   private updateScreen() {
     const local = this.room.localParticipant;
     let owner: Participant | null = null;
@@ -866,6 +928,16 @@ export class WorldSession {
         el = v;
         break;
       }
+    }
+    if (!el && this.slides) {
+      // Slides stay up even after the presenter steps away.
+      this.world.setScreenCanvas(this.slides.canvas);
+      const name = `${this.slides.by}’s slides`;
+      if (name !== this.screenOwner) {
+        this.screenOwner = name;
+        this.events.onScreenOwner?.(name);
+      }
+      return;
     }
     if (!el) {
       for (const p of all) {

@@ -50,7 +50,77 @@ export async function convertDeck(file: File, event?: { code: string; joinToken?
   return res.arrayBuffer();
 }
 
-export class SlideDeck {
+/** Anything that can go on an in-world screen: a slide deck, or a single picture. */
+export interface Deck {
+  readonly canvas: HTMLCanvasElement;
+  readonly name: string;
+  index: number;
+  readonly count: number;
+  onChange?: () => void;
+  go(i: number): Promise<void>;
+  next(): Promise<void>;
+  prev(): Promise<void>;
+  repaint(): void;
+  thumbnail(i?: number): ImageBitmap | HTMLCanvasElement | HTMLImageElement | undefined;
+  dispose(): void;
+}
+
+/** A picture (an image or a saved whiteboard) shown as a one-slide deck. */
+export class ImageDeck implements Deck {
+  readonly canvas = document.createElement('canvas');
+  index = 0;
+  readonly count = 1;
+  onChange?: () => void;
+  private constructor(
+    private img: ImageBitmap | HTMLImageElement,
+    readonly name: string,
+  ) {
+    this.canvas.width = SLIDE_W;
+    this.canvas.height = SLIDE_H;
+    this.repaint();
+  }
+
+  static async fromBytes(data: ArrayBuffer, mime: string, name: string): Promise<ImageDeck> {
+    const blob = new Blob([data], { type: mime });
+    let img: ImageBitmap | HTMLImageElement;
+    if (typeof createImageBitmap === 'function') img = await createImageBitmap(blob);
+    else {
+      const url = URL.createObjectURL(blob);
+      img = new Image();
+      img.src = url;
+      await img.decode();
+      URL.revokeObjectURL(url);
+    }
+    return new ImageDeck(img, name);
+  }
+
+  async go() {
+    this.onChange?.();
+  }
+  next = () => this.go();
+  prev = () => this.go();
+  repaint() {
+    paintFit(this.canvas, this.img, '#111317');
+  }
+  thumbnail() {
+    return this.img;
+  }
+  dispose() {
+    if ('close' in this.img) this.img.close();
+  }
+}
+
+function paintFit(canvas: HTMLCanvasElement, img: ImageBitmap | HTMLCanvasElement | HTMLImageElement, bg: string) {
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const iw = 'naturalWidth' in img ? img.naturalWidth : img.width;
+  const ih = 'naturalHeight' in img ? img.naturalHeight : img.height;
+  const s = Math.min(canvas.width / iw, canvas.height / ih);
+  ctx.drawImage(img, (canvas.width - iw * s) / 2, (canvas.height - ih * s) / 2, iw * s, ih * s);
+}
+
+export class SlideDeck implements Deck {
   readonly canvas = document.createElement('canvas');
   index = 0;
   private cache = new Map<number, ImageBitmap | HTMLCanvasElement>();
@@ -76,6 +146,17 @@ export class SlideDeck {
     if (doc.numPages < 1) throw new Error('That deck has no slides.');
     const deck = new SlideDeck(doc, file.name.replace(/\.(pdf|pptx?)$/i, ''));
     await deck.go(0);
+    return deck;
+  }
+
+  /** Open PDF bytes (a stored event file) at a given slide. */
+  static async fromPdfBytes(data: ArrayBuffer, name: string, page = 0): Promise<SlideDeck> {
+    const pdfjs = await loadPdfjs();
+    // pdf.js takes ownership of the buffer, so hand it a copy and keep ours reusable.
+    const doc = await pdfjs.getDocument({ data: new Uint8Array(data.slice(0)) }).promise;
+    if (doc.numPages < 1) throw new Error('That deck has no slides.');
+    const deck = new SlideDeck(doc, name);
+    await deck.go(page);
     return deck;
   }
 
@@ -115,13 +196,7 @@ export class SlideDeck {
   }
 
   private paint(img: ImageBitmap | HTMLCanvasElement) {
-    const ctx = this.canvas.getContext('2d')!;
-    ctx.fillStyle = '#111317';
-    ctx.fillRect(0, 0, SLIDE_W, SLIDE_H);
-    const s = Math.min(SLIDE_W / img.width, SLIDE_H / img.height);
-    const w = img.width * s;
-    const h = img.height * s;
-    ctx.drawImage(img, (SLIDE_W - w) / 2, (SLIDE_H - h) / 2, w, h);
+    paintFit(this.canvas, img, '#111317');
   }
 
   private render(i: number): Promise<ImageBitmap | HTMLCanvasElement> {

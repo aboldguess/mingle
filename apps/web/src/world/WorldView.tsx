@@ -1,4 +1,4 @@
-import { LocalVideoTrack, type Room, RoomEvent, Track } from 'livekit-client';
+import { type Room, RoomEvent } from 'livekit-client';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProfileInput } from '../components/AvatarColorPicker';
 import { DEFAULT_CAM, DEFAULT_LOOK, type Gesture, GESTURES } from './avatar';
@@ -13,8 +13,10 @@ import { DEMO_INTERESTS, MAX_INTERESTS, MAX_WAVES, WingmatePanel, type WingmateS
 import { api } from '../api';
 import { connectOnLinkedIn, linkedInNote, normaliseLinkedIn } from '../linkedin';
 import { BoardEditor, CardsPanel, PeoplePanel, type PersonRow } from './panels';
-import { type Card, type ChatLine, WorldSession } from './session';
-import { convertDeck, DECK_ACCEPT, isPowerPoint, SlideDeck } from './slides';
+import { type Card, type ChatLine, type ScreenMsg, WorldSession } from './session';
+import { convertDeck, DECK_ACCEPT, isPowerPoint } from './slides';
+import { type EventFile, EventFilesApi, type ScreenId, ScreenSet, stripExt } from './screens';
+import { ScreenControls } from './ScreenControls';
 import { type BoardId, type Branding, getVenueDef, type Zone } from './venue';
 import { type Stroke, Whiteboards } from './whiteboard';
 import { getSite, reportClientError } from '../site';
@@ -153,10 +155,11 @@ function Venue(props: WorldViewProps) {
   const captionerRef = useRef<Captioner | null>(null);
   const matchedRef = useRef(new Set<string>());
   const lastNudge = useRef(0);
-  const deckRef = useRef<SlideDeck | null>(null);
-  const deckTrackRef = useRef<LocalVideoTrack | null>(null);
-  const deckInputRef = useRef<HTMLInputElement>(null);
-  const deckThumbRef = useRef<HTMLCanvasElement>(null);
+  const screensRef = useRef<ScreenSet | null>(null);
+  const filesApiRef = useRef<EventFilesApi | null>(null);
+  /** Solo demo: files opened from this computer, by made-up id. */
+  const soloFilesRef = useRef(new Map<string, File>());
+  const persistTimers = useRef<Partial<Record<ScreenId, ReturnType<typeof setTimeout>>>>({});
 
   const cardsKey = `mingle.cards.${props.code ?? 'demo'}`;
   const [locked, setLocked] = useState(false);
@@ -213,8 +216,12 @@ function Venue(props: WorldViewProps) {
   const [groups, setGroups] = useState<{ count: number; mine: number | null } | null>(null);
   const [branding, setBrandingState] = useState<Branding | null>(null);
   const [matches, setMatches] = useState<Match[]>([]);
-  const [deck, setDeck] = useState<{ name: string; index: number; count: number } | null>(null);
-  const [deckBusy, setDeckBusy] = useState<string | null>(null);
+  const [, setScreenRev] = useState(0);
+  const [files, setFiles] = useState<EventFile[]>([]);
+  const [filesInfo, setFilesInfo] = useState<{ canUpload: boolean; accept: string }>({ canUpload: mode === 'solo', accept: DECK_ACCEPT });
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [zoom, setZoom] = useState(1);
+  const [screenBusy, setScreenBusy] = useState<string | null>(null);
   const [soloStage, setSoloStage] = useState<{ locked: boolean; presenters: string[]; hushed: boolean }>({ locked: false, presenters: [], hushed: false });
   const [tipsDone, setTipsDone] = useState<TipId[]>(() => loadJson<TipId[]>('mingle.tipsDone', []));
   const rerender = useCallback(() => setTick((t) => t + 1), []);
@@ -290,17 +297,32 @@ function Venue(props: WorldViewProps) {
     const boards = new Whiteboards(world.venue);
     boards.onChange = () => setBoardRev((r) => r + 1);
     boardsRef.current = boards;
+    const screens = new ScreenSet();
+    screensRef.current = screens;
+    screens.onChange = (screen) => {
+      const canvas = screens.canvas(screen);
+      if (screen === 'main') {
+        if (sessionRef.current) sessionRef.current.setSlides(canvas, screens.view('main')?.by);
+        else if (canvas) world.setScreenCanvas(canvas);
+        else if (world.localZone === 'stage' && soloCamRef.current) world.setScreenVideo(soloCamRef.current.video);
+        else botsRef.current?.restoreScreen();
+      } else {
+        world.setPodScreen(screen, canvas);
+      }
+      setScreenRev((r) => r + 1);
+    };
     world.events.onPointerLockChange = setLocked;
     world.touchMode = touch;
     world.advancedTouch = advancedTouch;
+    world.events.onZoomChange = setZoom;
     let lastPos = world.pos.clone();
     let walked = 0;
     world.events.onZoneChange = (z) => {
       setZone(z);
-      if (z === 'stage') toast(mode === 'live' ? 'You’re on stage: your camera is on the big screen and your mic fills the hall. Put up slides (L) or share your screen (P).' : 'You’re on stage. Put up slides (L), or turn your camera on to appear on the big screen.');
+      if (z === 'stage') toast(mode === 'live' ? 'You’re at the podium: your mic fills the hall. Put up slides with the podium controls (L), or share your screen (P).' : 'You’re at the podium. Put up slides with the podium controls (L), or turn your camera on to appear on the big screen.');
       const kind = world.venue.kindOf(z);
       if (kind === 'breakout') {
-        toast(`${world.venue.labelOf(z).replace(' · private', '')} is a private room: only people inside can hear you, and you can’t hear outside.`);
+        toast(`${world.venue.labelOf(z).replace(' · private', '')} is a private room: only people inside can hear you. Draw on the whiteboard (B) or put slides on the screen beside it (L).`);
         doneTip('pods');
       }
       if (kind === 'hall') doneTip('front');
@@ -362,7 +384,7 @@ function Venue(props: WorldViewProps) {
         onRosterChange: rerender,
         onSocialChange: rerender,
         onSplatted: (by) => setSplat({ by, at: Date.now() }),
-        onScreenOwner: (who) => who && toast(`${who} is on the big screen · press F for a front-row view`),
+        onScreenOwner: (who) => who && toast(`${who} ${who.endsWith('slides') ? 'are' : 'is'} on the big screen · press F for a front-row view`),
         onCard: (card) => {
           addCard(card);
           if (card.linkedin) {
@@ -402,12 +424,25 @@ function Venue(props: WorldViewProps) {
         onStroke: (st) => boards.add(st),
         onBoardClear: (b) => boards.clear(b),
         onStageChange: rerender,
+        onScreen: (screen, show, by) => applyRemoteScreen(screen, show, by),
         onHushMuted: () => toast('The host has hushed the audience, so your mic stays off in the auditorium. Raise your hand (R) to ask for the mic.', undefined, 6000),
       };
       world.events.onHit = ((orig) => (id: string) => {
         orig?.(id);
         setSplats((n) => n + 1);
       })(world.events.onHit);
+      if (props.code) {
+        // Put up whatever the screens were showing before we walked in.
+        const filesApi = new EventFilesApi(props.code, props.joinToken);
+        filesApiRef.current = filesApi;
+        void refreshFiles();
+        filesApi
+          .screens()
+          .then((now) => {
+            for (const [screen, show] of Object.entries(now) as Array<[ScreenId, { fileId: string; page: number; by: string }]>) void loadScreen(screen, show.fileId, show.page, show.by);
+          })
+          .catch(() => {});
+      }
     } else {
       const bots = new BotCrowd(world, { lobby: 9, audience: 7, keynote: true, blastPlayer: true });
       botsRef.current = bots;
@@ -436,10 +471,9 @@ function Venue(props: WorldViewProps) {
       boothsRef.current = null;
       for (const url of localAssetsRef.current.values()) URL.revokeObjectURL(url);
       localAssetsRef.current.clear();
-      deckRef.current?.dispose();
-      deckRef.current = null;
-      deckTrackRef.current?.stop();
-      deckTrackRef.current = null;
+      screensRef.current?.dispose();
+      screensRef.current = null;
+      filesApiRef.current = null;
       captionerRef.current?.stop();
       captionerRef.current = null;
       boardsRef.current = null;
@@ -461,8 +495,7 @@ function Venue(props: WorldViewProps) {
   const local = room?.localParticipant;
   const camOn = mode === 'live' ? Boolean(local?.isCameraEnabled) : soloCam;
   const micOn = mode === 'live' ? Boolean(local?.isMicrophoneEnabled) : false;
-  // Slides travel as a screen share too; only count a real screen share here.
-  const sharing = Boolean(local?.isScreenShareEnabled) && !deckTrackRef.current;
+  const sharing = Boolean(local?.isScreenShareEnabled);
   const handUp = mode === 'live' ? Boolean(sessionRef.current?.handUp) : soloHand;
   useEffect(() => {
     const el = selfViewRef.current;
@@ -481,31 +514,20 @@ function Venue(props: WorldViewProps) {
     };
   }, [room, rerender]);
 
-  // Solo mode: show your own camera on the big screen while on stage.
+  // Solo mode: show your own camera on the big screen while on stage (slides win).
   useEffect(() => {
     const world = worldRef.current;
     if (mode !== 'solo' || !world) return;
-    if (deckRef.current) world.setScreenCanvas(deckRef.current.canvas);
+    const slides = screensRef.current?.canvas('main');
+    if (slides) world.setScreenCanvas(slides);
     else if (zone === 'stage' && soloCamRef.current) world.setScreenVideo(soloCamRef.current.video);
     else botsRef.current?.restoreScreen();
-  }, [zone, soloCam, mode, deck]);
+  }, [zone, soloCam, mode]);
 
   // Solo mode: the host's stage controls drive the rope locally.
   useEffect(() => {
     if (mode === 'solo') worldRef.current?.setStageAccess(soloStage.locked, true);
   }, [mode, soloStage.locked]);
-
-  // Keep the presenter's slide thumbnail current.
-  useEffect(() => {
-    const c = deckThumbRef.current;
-    const img = deckRef.current?.thumbnail();
-    if (!c || !img) return;
-    const ctx = c.getContext('2d')!;
-    ctx.fillStyle = '#111317';
-    ctx.fillRect(0, 0, c.width, c.height);
-    const k = Math.min(c.width / img.width, c.height / img.height);
-    ctx.drawImage(img, (c.width - img.width * k) / 2, (c.height - img.height * k) / 2, img.width * k, img.height * k);
-  }, [deck]);
 
   // Front-row view: copy whatever is on the big screen into a full-window canvas.
   useEffect(() => {
@@ -599,73 +621,182 @@ function Venue(props: WorldViewProps) {
     rerender();
   };
 
-  const stopSlides = async () => {
-    const track = deckTrackRef.current;
-    deckTrackRef.current = null;
-    if (track && local) await local.unpublishTrack(track, true).catch(() => {});
-    track?.stop();
-    deckRef.current?.dispose();
-    deckRef.current = null;
-    setDeck(null);
-    if (mode === 'solo') {
-      if (worldRef.current?.localZone === 'stage' && soloCamRef.current) worldRef.current.setScreenVideo(soloCamRef.current.video);
-      else botsRef.current?.restoreScreen();
+  // ------------------------------------------------------------ screens
+
+  /** The screen you're standing at: the podium on stage, or your pod's. */
+  const activeScreen: ScreenId | null = zone === 'stage' ? 'main' : zone && worldRef.current?.venue.boards[zone] ? zone : null;
+  const myId = room?.localParticipant.identity ?? 'me';
+  const canControl = (screen: ScreenId) => (sessionRef.current ? sessionRef.current.mayControlScreen(myId, screen) : true);
+
+  const refreshFiles = async () => {
+    const filesApi = filesApiRef.current;
+    if (!filesApi) return;
+    try {
+      const list = await filesApi.list();
+      setFiles(list.files);
+      setFilesInfo({ canUpload: list.canUpload, accept: list.accept });
+    } catch {
+      /* not allowed or offline: the library just stays empty */
     }
-    rerender();
   };
 
-  /** Put a PDF or PowerPoint deck on the big screen. */
-  const startSlides = async (file: File) => {
-    if (worldRef.current?.localZone !== 'stage') return toast('Step up to the podium on stage to put slides on the big screen.');
-    setDeckBusy(isPowerPoint(file) ? 'Converting your PowerPoint…' : 'Opening your slides…');
+  /** Open a stored event file on a screen (ours or someone else's change). */
+  const loadScreen = async (screen: ScreenId, fileId: string, page: number, by: string, known?: { name: string; screenType: 'pdf' | 'image'; mime: string }) => {
+    const screens = screensRef.current;
+    const filesApi = filesApiRef.current;
+    if (!screens) return;
+    let meta = known;
+    if (!meta) {
+      const f = files.find((x) => x.id === fileId) ?? (filesApi ? (await filesApi.list().catch(() => null))?.files.find((x) => x.id === fileId) : undefined);
+      if (!f?.screenType) return;
+      meta = { name: f.name, screenType: f.screenType, mime: f.mime };
+    }
+    const solo = soloFilesRef.current.get(fileId);
+    const load = solo ? () => (meta!.screenType === 'pdf' && isPowerPoint(solo) ? convertDeck(solo) : solo.arrayBuffer()) : () => filesApi!.view(fileId);
+    if (!solo && !filesApi) return;
     try {
-      const opened = await SlideDeck.open(file, (f) => convertDeck(f, mode === 'live' && props.code ? { code: props.code, joinToken: props.joinToken } : undefined));
-      if (deckRef.current || sharing) await stopSlides();
-      if (sharing && local) await local.setScreenShareEnabled(false);
-      deckRef.current = opened;
-      opened.onChange = () => {
-        setDeck({ name: opened.name, index: opened.index, count: opened.count });
-        if (mode === 'solo') worldRef.current?.refreshScreenCanvas();
+      await screens.show(screen, { id: fileId, ...meta }, page, by, load);
+    } catch (e) {
+      toast(`Couldn’t show “${stripExt(meta.name)}”: ${(e as Error).message}`, undefined, 7000);
+    }
+  };
+
+  const applyRemoteScreen = (screen: ScreenId, show: ScreenMsg | null, by: string) => {
+    if (!show) {
+      screensRef.current?.clear(screen);
+      return;
+    }
+    void loadScreen(screen, show.fileId, show.page, by, { name: show.name, screenType: show.screenType, mime: show.mime });
+  };
+
+  /** Tell the room and the server what a screen shows now. The server write is debounced while flicking through. */
+  const publishScreen = (screen: ScreenId) => {
+    const screens = screensRef.current;
+    const session = sessionRef.current;
+    const filesApi = filesApiRef.current;
+    if (!screens || !session || !filesApi) return;
+    const view = screens.view(screen);
+    const fileId = screens.fileOn(screen);
+    const file = files.find((f) => f.id === fileId);
+    const show = view && fileId ? { fileId, page: view.index, name: file?.name ?? view.name, screenType: file?.screenType ?? 'pdf', mime: file?.mime ?? 'application/pdf' } : null;
+    session.sendScreen(screen, show);
+    clearTimeout(persistTimers.current[screen]);
+    persistTimers.current[screen] = setTimeout(() => {
+      filesApi.setScreen(screen, show ? { fileId: show.fileId, page: show.page } : null).catch((e) => toast(`The screen changed for everyone here, but late arrivals may not see it: ${(e as Error).message}`));
+    }, 400);
+  };
+
+  const showOnScreen = async (screen: ScreenId, file: EventFile, page = 0) => {
+    if (!file.screenType) return toast('That file can’t go on a screen, but it is in the debrief pack.');
+    if (!canControl(screen)) return toast(screen === 'main' ? 'Only presenters can change the big screen.' : 'Step into the pod to use its screen.');
+    const session = sessionRef.current;
+    // Others start loading straight away, in parallel with us.
+    session?.sendScreen(screen, { fileId: file.id, page, name: file.name, screenType: file.screenType, mime: file.mime });
+    await loadScreen(screen, file.id, page, props.name, { name: file.name, screenType: file.screenType, mime: file.mime });
+    if (screensRef.current?.fileOn(screen) === file.id) publishScreen(screen);
+  };
+
+  const goToSlide = async (screen: ScreenId, index: number) => {
+    const deck = screensRef.current?.deck(screen);
+    if (!deck || !canControl(screen)) return;
+    const target = Math.max(0, Math.min(deck.count - 1, index));
+    if (target === deck.index) return;
+    await deck.go(target);
+    publishScreen(screen);
+  };
+
+  const takeDown = (screen: ScreenId) => {
+    if (!canControl(screen)) return;
+    screensRef.current?.clear(screen);
+    publishScreen(screen);
+  };
+
+  /** Upload a file to the event (or open it locally in the demo), and put it up if the screen is free. */
+  const uploadFile = async (screen: ScreenId | null, file: File) => {
+    if (mode === 'solo') {
+      const id = crypto.randomUUID();
+      soloFilesRef.current.set(id, file);
+      const image = /^image\//.test(file.type);
+      const entry: EventFile = {
+        id,
+        name: file.name,
+        kind: image ? 'image' : 'slides',
+        mime: file.type || 'application/pdf',
+        bytes: file.size,
+        inDebrief: false,
+        uploaderName: props.name,
+        createdAt: new Date().toISOString(),
+        showable: true,
+        screenType: image ? 'image' : 'pdf',
+        downloadUrl: '',
+        viewUrl: '',
+        canDelete: true,
       };
-      if (mode === 'live' && local) {
-        // Publish the slide canvas as our screen share: everyone sees exactly this slide.
-        const media = opened.canvas.captureStream(5).getVideoTracks()[0]!;
-        media.contentHint = 'detail';
-        const track = new LocalVideoTrack(media, undefined, false);
-        deckTrackRef.current = track;
-        await local.publishTrack(track, {
-          source: Track.Source.ScreenShare,
-          name: 'slides',
-          simulcast: false,
-          videoEncoding: { maxBitrate: 2_500_000, maxFramerate: 5 },
-          degradationPreference: 'maintain-resolution',
-        });
-      } else {
-        worldRef.current?.setScreenCanvas(opened.canvas);
+      setFiles((fs) => [...fs, entry]);
+      if (screen) {
+        setScreenBusy(isPowerPoint(file) ? 'Converting your PowerPoint…' : 'Opening…');
+        try {
+          await loadScreen(screen, id, 0, props.name, { name: file.name, screenType: entry.screenType!, mime: entry.mime });
+        } finally {
+          setScreenBusy(null);
+        }
       }
-      setDeck({ name: opened.name, index: opened.index, count: opened.count });
-      toast(`“${opened.name}” is on the big screen. Change slides with Page Down / Page Up (most clickers work), or the arrows below.`, undefined, 7000);
+      return;
+    }
+    const filesApi = filesApiRef.current;
+    if (!filesApi) return;
+    setScreenBusy(/\.(pptx?|odp|docx?|odt)$/i.test(file.name) ? 'Uploading and converting…' : 'Uploading…');
+    try {
+      const { file: saved, warning } = await filesApi.upload(file, file.name);
+      setFiles((fs) => [...fs.filter((f) => f.id !== saved.id), saved]);
+      if (warning) toast(warning, undefined, 9000);
+      else toast(`“${stripExt(saved.name)}” is saved to the event and its debrief pack.`);
+      if (screen && saved.screenType && !screensRef.current?.view(screen) && canControl(screen)) await showOnScreen(screen, saved);
     } catch (e) {
       toast((e as Error).message, undefined, 8000);
     } finally {
-      setDeckBusy(null);
-      if (deckInputRef.current) deckInputRef.current.value = '';
+      setScreenBusy(null);
     }
   };
 
-  const pickSlides = () => {
-    if (deckRef.current) return void stopSlides();
-    if (worldRef.current?.localZone !== 'stage') return toast('Step up to the podium on stage to put slides on the big screen.');
+  const toggleLibrary = () => {
+    if (!activeScreen) return toast('Slides go on the big screen (step up to the podium on stage) or on the screens in the glass pods.');
     worldRef.current?.unlock();
-    deckInputRef.current?.click();
+    setLibraryOpen((o) => {
+      if (!o) void refreshFiles();
+      return !o;
+    });
   };
 
-  // Keep frames flowing from the slide canvas so late arrivals get a picture straight away.
+  // Close the library when you walk away from the screen.
   useEffect(() => {
-    if (!deck || mode !== 'live') return;
-    const t = setInterval(() => deckRef.current?.repaint(), 400);
-    return () => clearInterval(t);
-  }, [deck, mode]);
+    if (!activeScreen) setLibraryOpen(false);
+  }, [activeScreen]);
+
+  /** Save a pod whiteboard as a picture in the debrief pack (or download it in the demo). */
+  const saveBoard = async (b: BoardId) => {
+    const board = worldRef.current?.venue.boards[b];
+    if (!board) return;
+    const canvas = board.canvas;
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
+    if (!blob) return;
+    const name = `${board.label} whiteboard ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }).replace(':', '.')}.png`;
+    if (mode === 'solo' || !filesApiRef.current) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      return;
+    }
+    try {
+      const { file } = await filesApiRef.current.upload(blob, name, 'whiteboard');
+      setFiles((fs) => [...fs, file]);
+      toast('Whiteboard saved to the debrief pack. You can also put it on the pod screen (L).');
+    } catch (e) {
+      toast((e as Error).message, undefined, 7000);
+    }
+  };
 
   // Solo demo: honour "camera on" from the pre-join screen.
   const startedSoloCam = useRef(false);
@@ -679,7 +810,6 @@ function Venue(props: WorldViewProps) {
 
   const toggleShare = async () => {
     if (!local) return toast('Screen sharing needs a live event.');
-    if (deckRef.current) await stopSlides();
     if (!sharing && worldRef.current?.localZone !== 'stage') return toast('Walk onto the stage to share your screen.');
     try {
       worldRef.current?.unlock();
@@ -1180,13 +1310,14 @@ function Venue(props: WorldViewProps) {
       else if (e.code === 'KeyJ') togglePanel('wingmate');
       else if (e.code === 'KeyI' && inBooth && boothStates[inBooth]) togglePanel('booth');
       else if (e.code === 'KeyB') openBoard();
-      else if (e.code === 'KeyL') pickSlides();
-      else if (deckRef.current && (e.code === 'PageDown' || e.code === 'BracketRight')) {
+      else if (e.code === 'KeyL') toggleLibrary();
+      else if (activeScreen && screensRef.current?.deck(activeScreen) && (e.code === 'PageDown' || e.code === 'BracketRight')) {
+        // Most presentation clickers send Page Down / Page Up.
         e.preventDefault();
-        void deckRef.current.next();
-      } else if (deckRef.current && (e.code === 'PageUp' || e.code === 'BracketLeft')) {
+        void goToSlide(activeScreen, screensRef.current.deck(activeScreen)!.index + 1);
+      } else if (activeScreen && screensRef.current?.deck(activeScreen) && (e.code === 'PageUp' || e.code === 'BracketLeft')) {
         e.preventDefault();
-        void deckRef.current.prev();
+        void goToSlide(activeScreen, screensRef.current.deck(activeScreen)!.index - 1);
       }
       else if (/^Digit[7890]$/.test(e.code)) gesture(GESTURES[(Number(e.code.slice(5)) + 3) % 10]!.id);
     };
@@ -1400,7 +1531,7 @@ function Venue(props: WorldViewProps) {
         ))}
       </div>
 
-      {tip && !showHelp && !frontRow && !deck && !deckBusy && (
+      {tip && !showHelp && !frontRow && !activeScreen && (
         <div className="hud-tip">
           <span>💡 {here(touch ? tip.touch : tip.text)}</span>
           <button className="tip-skip" onClick={() => doneTip(tip.id)}>Got it</button>
@@ -1431,6 +1562,15 @@ function Venue(props: WorldViewProps) {
         )}
       </div>
 
+      {/* Scroll-wheel zoom: a scope-style vignette and a reminder of how to get out. */}
+      {zoom > 1 && !frontRow && (
+        <div className="zoom-scope" aria-live="polite">
+          <div className="zoom-label">
+            {zoom.toFixed(1)}× zoom · scroll to zoom · <kbd>Z</kbd> resets
+          </div>
+        </div>
+      )}
+
       {/* Front-row view */}
       {frontRow && (
         <div className="front-row" onClick={() => setFrontRow(false)}>
@@ -1439,23 +1579,28 @@ function Venue(props: WorldViewProps) {
         </div>
       )}
 
-      {(deck || deckBusy) && (
-        <div className="slide-bar" role="group" aria-label="Slide controls">
-          {deckBusy ? (
-            <span className="small">{deckBusy}</span>
-          ) : deck && (
-            <>
-              <canvas ref={deckThumbRef} width={160} height={90} className="slide-thumb" aria-hidden />
-              <div className="slide-info">
-                <strong title={deck.name}>{deck.name}</strong>
-                <span className="small">Slide {deck.index + 1} of {deck.count}</span>
-              </div>
-              <button className="btn btn-sm" onClick={() => void deckRef.current?.prev()} disabled={deck.index === 0} title="Previous slide (Page Up)">◀</button>
-              <button className="btn btn-sm btn-primary" onClick={() => void deckRef.current?.next()} disabled={deck.index >= deck.count - 1} title="Next slide (Page Down)">▶</button>
-              <button className="btn btn-sm" onClick={() => void stopSlides()}>Stop</button>
-            </>
-          )}
-        </div>
+      {activeScreen && !showHelp && (
+        <ScreenControls
+          screen={activeScreen}
+          label={activeScreen === 'main' ? 'Big screen' : `${worldRef.current?.venue.boards[activeScreen]?.label ?? 'Room'} screen`}
+          view={screensRef.current?.view(activeScreen) ?? null}
+          canControl={canControl(activeScreen)}
+          files={files}
+          canUpload={filesInfo.canUpload}
+          busy={screenBusy}
+          open={libraryOpen}
+          setOpen={(o) => {
+            if (o) void refreshFiles();
+            setLibraryOpen(o);
+          }}
+          accept={mode === 'solo' ? `${DECK_ACCEPT},.png,.jpg,.jpeg,.webp,.gif` : filesInfo.accept}
+          solo={mode === 'solo'}
+          debriefHref={mode === 'live' && props.code ? `/e/${props.code}#debrief` : undefined}
+          onShow={(f) => void showOnScreen(activeScreen, f)}
+          onGo={(i) => void goToSlide(activeScreen, i)}
+          onClear={() => takeDown(activeScreen)}
+          onUpload={(f) => void uploadFile(activeScreen, f)}
+        />
       )}
 
       {/* Bottom bar: familiar meeting controls */}
@@ -1473,8 +1618,7 @@ function Venue(props: WorldViewProps) {
           <button className={`hud-btn ${camOn ? '' : 'off'}`} onClick={toggleCam} title="Camera (C)">{camOn ? '📹' : '🚫'}<span>{camOn ? 'Stop video' : 'Start video'}</span></button>
           <span className="hud-sep" />
           {(!touch || zone === 'stage' || sharing) && <button className={`hud-btn ${sharing ? 'on' : ''}`} onClick={toggleShare} disabled={!sharing && zone !== 'stage'} title={zone === 'stage' ? 'Share your screen on the big screen (P)' : 'Walk onto the stage to share your screen'}>🖥️<span>{sharing ? 'Stop share' : 'Share'}</span></button>}
-          {(!touch || zone === 'stage' || deck) && <button className={`hud-btn ${deck ? 'on' : ''}`} onClick={pickSlides} disabled={!deck && zone !== 'stage'} title={zone === 'stage' ? 'Put a PDF or PowerPoint deck on the big screen (L)' : 'Step up to the podium to show slides'}>📑<span>{deck ? 'Stop slides' : 'Slides'}</span></button>}
-          <input ref={deckInputRef} type="file" accept={DECK_ACCEPT} hidden onChange={(e) => e.target.files?.[0] && void startSlides(e.target.files[0])} />
+          {(!touch || activeScreen) && <button className={`hud-btn ${libraryOpen ? 'on' : ''}`} onClick={toggleLibrary} disabled={!activeScreen} title={activeScreen ? 'Slides and files for this screen (L)' : 'Step up to the podium, or into a pod, to show slides'}>📑<span>Slides</span></button>}
           <button className={`hud-btn ${frontRow ? 'on' : ''}`} onClick={toggleFrontRow} title="Front-row view of the big screen (F)">🎬<span>Front row</span></button>
           <button className={`hud-btn ${panel === 'people' ? 'on' : ''}`} onClick={() => togglePanel('people')} title="People (Tab)">👥<span>People {people.length}</span></button>
           <button className={`hud-btn ${chatOpen ? 'on' : ''}`} onClick={openChat} title="Chat (Enter)">💬<span>Chat</span></button>
@@ -1577,12 +1721,14 @@ function Venue(props: WorldViewProps) {
               <span><kbd>E</kbd> give your card</span>
               <span><kbd>R</kbd> raise hand</span>
               <span><kbd>M</kbd> mute · <kbd>C</kbd> camera</span>
-              <span><kbd>L</kbd> slides · <kbd>P</kbd> share (on stage)</span>
+              <span><kbd>L</kbd> slides (podium or pod) · <kbd>P</kbd> share</span>
               <span><kbd>Enter</kbd> chat · <kbd>1</kbd>–<kbd>6</kbd> react</span>
               <span><kbd>Tab</kbd> people · <kbd>K</kbd> cards · <kbd>J</kbd> Wingmate · <kbd>I</kbd> booth</span>
               <span>Click the map to teleport</span>
               <span><kbd>Click</kbd> confetti (lobby only)</span>
               <span><kbd>V</kbd> third person</span>
+              <span><kbd>Scroll</kbd> zoom in · <kbd>Z</kbd> reset</span>
+              <span><kbd>Page Up</kbd>/<kbd>Down</kbd> change slide (presenting)</span>
               <span><kbd>7</kbd>–<kbd>0</kbd> nod, wave, lean in, shrug</span>
               <span><kbd>B</kbd> whiteboard (in a pod)</span>
               <span><kbd>Esc</kbd> free the mouse</span>
@@ -1628,6 +1774,8 @@ function Venue(props: WorldViewProps) {
           paintInto={(c) => boardsRef.current?.paintInto(board, c)}
           onStroke={drawStroke}
           onClear={() => wipeBoard(board)}
+          onSave={() => void saveBoard(board)}
+          saveLabel={mode === 'solo' ? 'Download' : 'Save to debrief pack'}
           onClose={() => setBoard(null)}
         />
       )}
