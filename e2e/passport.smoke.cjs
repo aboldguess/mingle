@@ -83,7 +83,7 @@ async function linkFromLog(pattern, after) {
   await host.fill('input[placeholder^="Founders drinks"]', 'Founders & Friends: Winter Mixer');
   await host.click('button[role=tab]:has-text("Event page")');
   await host.fill('textarea[placeholder^="What will happen"]', 'An hour of speed-networking in the Mingle venue, then a five-minute keynote on raising a seed round.\n\nBring a mug of something warm.');
-  await host.fill('input[type=number]', '60');
+  await host.fill('input[type=number]', '40'); // within the free plan's 50 delegates
   await host.getByLabel('Question 1').fill('What are you building?');
   await host.click('button[role=tab]:has-text("People & roles")');
   await host.fill('input[placeholder="speaker@example.com, panelist@example.com"]', 'speaker@example.com');
@@ -96,7 +96,7 @@ async function linkFromLog(pattern, after) {
   const visitor = await mk();
   await visitor.goto(`${BASE}/e/${code}`);
   await visitor.waitForSelector('h1:has-text("Winter Mixer")');
-  check(await visitor.isVisible('text=60 of 60 places left'), 'event page shows places left');
+  check(await visitor.isVisible('text=40 of 40 places left'), 'event page shows places left');
   check(await visitor.isVisible('.event-countdown'), 'event page counts down to the start');
   await visitor.screenshot({ path: `${SHOTS}/chunk2-event-page.png` });
   const logBefore = fs.statSync(API_LOG).size;

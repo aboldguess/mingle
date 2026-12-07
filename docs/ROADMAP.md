@@ -46,7 +46,7 @@ face to face, using video-game technology. Its promises, and how far Mingle has 
 | Avatar customisation sold as microtransactions | Free customisation done; no shop |
 | Licensed virtual copies of real venues, many instances at once | Not started |
 | Per-viewer, trackable advertising in the venue | Static sponsor signage only |
-| LinkedIn/Slack profile linking | Not started |
+| LinkedIn/Slack profile linking | LinkedIn done (optional profile on the Passport, Connect on LinkedIn from cards); Slack not started |
 | Reliable, consistent, secure, robust, resilient sessions | Good base (LiveKit, reconnect); not load tested |
 | Training material, customer demo, costing structures | `/play` demo done; rest not started |
 | Target: 20 to 500 delegate events | Capped at 100 (300 on Business); untested at size |
@@ -276,6 +276,17 @@ handed straight back), so object storage waits until something needs it, probabl
 
 **Done when:** a stranger can sign up, reset a password, join an event on Phil's domain, and Phil
 hears about any error, failed backup or safety report before anyone tells him. *Size: L.*
+
+### LinkedIn on cards (done, 2026-12-07)
+
+- Optional LinkedIn profile on the Passport and pre-join, checked and tidied to
+  `https://www.linkedin.com/in/<handle>`. Only sent to the person you hand your card to.
+- Receiving a card offers **Connect on LinkedIn**: it opens their profile with a short note
+  on your clipboard. The connections book lists who you haven't opened yet.
+- What LinkedIn does not allow: sending connection requests for someone (the Invitations API
+  is for approved partners only), and Sign In with LinkedIn does not return a profile URL, so
+  it would not fill this field. Automating requests through someone's browser breaks
+  LinkedIn's terms and risks their account, so Mingle never does it.
 
 ### Chunk 2: Mingle Passport and real events (done)
 
