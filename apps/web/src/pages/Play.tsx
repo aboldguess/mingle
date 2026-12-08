@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { usePassport } from '../passport';
 import { Logo } from '../components/Logo';
 import { type JoinChoices, PreJoinStudio } from '../components/PreJoinStudio';
@@ -10,6 +10,8 @@ import { WorldView } from '../world/WorldView';
 export function PlayPage() {
   const { me } = useSession();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const venue = params.get('venue') ?? undefined;
   const { color, setColor, profile, setProfile } = usePassport();
   const [choices, setChoices] = useState<JoinChoices | null>(null);
 
@@ -21,6 +23,7 @@ export function PlayPage() {
         color={color}
         profile={profile}
         title="Demo venue"
+        venue={venue}
         soloCamera={choices.videoEnabled ? { deviceId: choices.videoDeviceId } : undefined}
         onLeave={() => navigate('/')}
       />
