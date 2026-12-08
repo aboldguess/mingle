@@ -1,5 +1,5 @@
 {
-  "id": "e0b9411a-088a-4786-87a0-aa45236282fd",
+  "id": "1062ed27-b497-426e-a474-4780079c0e90",
   "prevId": "57ca955e-98be-44a2-9fe8-63d312c4a803",
   "version": "7",
   "dialect": "postgresql",
@@ -1190,6 +1190,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'atrium'"
+        },
+        "interest_tags": {
+          "name": "interest_tags",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::text[]"
         },
         "cover_version": {
           "name": "cover_version",

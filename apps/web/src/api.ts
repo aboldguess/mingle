@@ -55,6 +55,7 @@ export interface Meeting {
   coverUrl?: string | null;
   /** Which venue the event is in (apps/web/src/world/venues). */
   venueId?: string;
+  interestTags?: string[];
   joinUrl: string;
   eventUrl?: string;
 }
@@ -153,6 +154,7 @@ export interface JoinResult {
   planLimitEndsAt: string | null;
   /** Which venue to build. */
   venueId?: string;
+  interestTags?: string[];
   /** What this event includes, so the venue can quietly lock paid extras for the organiser. */
   entitlements?: { plan: PlanId; pass: boolean; features: string[]; breakoutRooms: number | null };
 }

@@ -392,6 +392,37 @@ export class Avatar {
     this.root.add(this.tag);
   }
 
+  private beacon: THREE.Group | null = null;
+
+  /** Wingmate: a soft beam of light over someone you've both agreed to meet. */
+  setBeacon(on: boolean) {
+    if (on === Boolean(this.beacon)) return;
+    if (this.beacon) {
+      this.root.remove(this.beacon);
+      this.beacon.traverse((o) => {
+        if (o instanceof THREE.Mesh) {
+          o.geometry.dispose();
+          (o.material as THREE.Material).dispose();
+        }
+      });
+      this.beacon = null;
+      return;
+    }
+    const g = new THREE.Group();
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.35, 14, 16, 1, true),
+      new THREE.MeshBasicMaterial({ color: '#ff6fa3', transparent: true, opacity: 0.28, depthWrite: false, side: THREE.DoubleSide }),
+    );
+    beam.position.y = 9.5;
+    const ring = new THREE.Mesh(new THREE.RingGeometry(0.55, 0.7, 32), new THREE.MeshBasicMaterial({ color: '#ff6fa3', transparent: true, opacity: 0.8, side: THREE.DoubleSide }));
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.03;
+    g.add(beam, ring);
+    g.name = 'beacon';
+    this.beacon = g;
+    this.root.add(g);
+  }
+
   /** A raised hand that stays up until lowered. */
   setHand(up: boolean) {
     if (up === Boolean(this.hand)) return;

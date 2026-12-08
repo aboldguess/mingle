@@ -138,6 +138,8 @@ export const meetings = pgTable(
     questions: text('questions').array().notNull().default(sql`'{}'::text[]`),
     /** Which venue the event is in: a venue id from apps/server/src/venues.ts (and apps/web/src/world/venues). */
     venueId: text('venue_id').notNull().default('atrium'),
+    /** Up to 20 interest tags the organiser offers; delegates pick up to five for matchmaking. */
+    interestTags: text('interest_tags').array().notNull().default(sql`'{}'::text[]`),
     /** Bumped on each cover upload, for cache busting. 0 = no cover. */
     coverVersion: integer('cover_version').notNull().default(0),
     startedAt: timestamp('started_at', { withTimezone: true }),

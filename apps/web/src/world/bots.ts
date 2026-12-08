@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { DEMO_INTERESTS } from './wingmate';
 import { AVATAR_COLORS, type AvatarLook, CASINGS, DEFAULT_CAM, GESTURES, PROPS } from './avatar';
 import type { World } from './engine';
 import { blocked } from './venue';
@@ -45,6 +46,7 @@ interface Bot {
   fixed: boolean;
   tag: string;
   goal: string;
+  interests: string[];
   nextGesture: number;
   /** Table they've been seated at by the host, if any. */
   seatAt?: THREE.Vector2;
@@ -79,7 +81,7 @@ export class BotCrowd {
         prop: Math.random() > 0.5 ? PROPS[1 + Math.floor(Math.random() * (PROPS.length - 1))]!.id : 'none',
       };
       avatar.setLook(look);
-      const bot: Bot = { id, name, pos, yaw, target: null, waitUntil: now + Math.random() * 4000, nextChat: now + 8000 + Math.random() * 25000, fixed, tag, goal, nextGesture: now + 4000 + Math.random() * 15000 };
+      const bot: Bot = { id, name, pos, yaw, target: null, waitUntil: now + Math.random() * 4000, nextChat: now + 8000 + Math.random() * 25000, fixed, tag, goal, interests: [DEMO_INTERESTS[(n * 3) % DEMO_INTERESTS.length]!, DEMO_INTERESTS[(n * 7 + 2) % DEMO_INTERESTS.length]!], nextGesture: now + 4000 + Math.random() * 15000 };
       this.bots.push(bot);
       world.applyRemoteState(id, { x: pos.x, y: pos.y, z: pos.z, yaw, pitch: 0 });
       return bot;
@@ -140,7 +142,7 @@ export class BotCrowd {
   }
 
   get roster() {
-    return this.bots.map((b) => ({ id: b.id, name: b.name, tag: b.tag, goal: b.goal, color: this.world.getAvatar(b.id)?.color ?? '#fff' }));
+    return this.bots.map((b) => ({ id: b.id, name: b.name, tag: b.tag, goal: b.goal, interests: b.interests, color: this.world.getAvatar(b.id)?.color ?? '#fff' }));
   }
 
   /** Host split the room into groups: walk the wandering bots to their tables and keep them there. */

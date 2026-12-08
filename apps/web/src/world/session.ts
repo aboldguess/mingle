@@ -14,6 +14,7 @@ import * as THREE from 'three';
 import { type AvatarLook, cleanLook, colorFor, DEFAULT_LOOK, type Gesture, GESTURES } from './avatar';
 import type { PlayerState, World } from './engine';
 import { type BoardId, type Branding } from './venue';
+import { cleanInterests } from './match';
 import type { Stroke } from './whiteboard';
 import { maskText } from './filter';
 import { normaliseLinkedIn } from '../linkedin';
@@ -33,7 +34,9 @@ type Msg =
   | { t: 'h'; id: string }
   | { t: 'c'; text: string }
   /** Profile: "Ask me about…", "Here to…", contact (email, LinkedIn…) and avatar look. */
-  | { t: 'p'; tag: string; contact: string; goal?: string; look?: Partial<AvatarLook> }
+  | { t: 'p'; tag: string; contact: string; goal?: string; look?: Partial<AvatarLook>; interests?: string[] }
+  /** Wingmate: I'd like to meet you. Sent to that one person only. */
+  | { t: 'wv'; to: string }
   /** Body-language gesture. */
   | { t: 'g'; g: Gesture }
   /** Live caption of what we just said. */
@@ -66,9 +69,11 @@ export interface Profile {
   /** What they want out of the event, shown as "Here to…". */
   goal: string;
   look: AvatarLook;
+  /** Up to five of the event's interest tags, for matchmaking. */
+  interests?: string[];
 }
 
-export const EMPTY_PROFILE: Profile = { tag: '', contact: '', goal: '', look: DEFAULT_LOOK };
+export const EMPTY_PROFILE: Profile = { tag: '', contact: '', goal: '', look: DEFAULT_LOOK, interests: [] };
 
 export type EventRole = 'organiser' | 'cohost' | 'speaker' | 'sponsor' | 'attendee';
 
@@ -114,6 +119,8 @@ export interface SessionEvents {
   onStageChange?: () => void;
   /** We were muted because the host hushed the audience. */
   onHushMuted?: () => void;
+  /** Someone waved at us from the Wingmate kiosk. */
+  onWave?: (fromId: string, name: string) => void;
 }
 
 const TOPIC = 'mingle';
@@ -326,7 +333,13 @@ export class WorldSession {
   }
 
   setProfile(profile: Partial<Profile>) {
-    this.profile = { tag: (profile.tag ?? '').slice(0, 60), contact: (profile.contact ?? '').slice(0, 120), goal: (profile.goal ?? '').slice(0, 60), look: cleanLook(profile.look) };
+    this.profile = {
+      tag: (profile.tag ?? '').slice(0, 60),
+      contact: (profile.contact ?? '').slice(0, 120),
+      goal: (profile.goal ?? '').slice(0, 60),
+      look: cleanLook(profile.look),
+      interests: cleanInterests(profile.interests ?? this.profile.interests),
+    };
     this.profiles.set(this.room.localParticipant.identity, this.profile);
     this.world.localAvatar.setTagline(this.profile.tag);
     this.world.localAvatar.setGoal(this.profile.goal);
@@ -377,6 +390,11 @@ export class WorldSession {
   set levelVoices(on: boolean) {
     this.levelling = on;
     for (const a of this.audio.values()) applyLevelling(a.compressor, a.makeup, on && a.source === Track.Source.Microphone);
+  }
+
+  /** Wingmate: tell one person we'd like to meet them. Nobody else sees it. */
+  wave(to: string) {
+    this.send({ t: 'wv', to }, true, [to]);
   }
 
   /** Give our card to someone. Returns false if nobody is near. */
@@ -539,6 +557,7 @@ export class WorldSession {
           contact: this.mask(msg.contact.slice(0, 120)),
           goal: typeof msg.goal === 'string' ? this.mask(msg.goal.slice(0, 60)) : '',
           look: cleanLook(msg.look),
+          interests: cleanInterests(msg.interests).map((i) => this.mask(i)),
         };
         this.profiles.set(p.identity, prof);
         avatar.setTagline(prof.tag);
@@ -582,6 +601,9 @@ export class WorldSession {
         this.events.onCard?.({ id: p.identity, name: p.name || 'Guest', ...prof, linkedin, at: Date.now() });
         break;
       }
+      case 'wv':
+        if (msg.to === this.room.localParticipant.identity) this.events.onWave?.(p.identity, p.name || 'Guest');
+        break;
       case 'r':
         if (msg.up) this.hands.add(p.identity);
         else this.hands.delete(p.identity);

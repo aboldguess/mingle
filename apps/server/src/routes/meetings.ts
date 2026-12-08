@@ -45,7 +45,15 @@ const meetingInput = z.object({
   questions: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
   /** Which venue the event is in (see apps/server/src/venues.ts). */
   venueId: z.string().trim().max(40).optional(),
+  /** Interest tags for matchmaking: delegates pick up to five of these. */
+  interestTags: z.array(z.string().trim().min(1).max(30)).max(20).optional(),
 });
+
+/** Interest tags: filtered, without duplicates (ignoring case). */
+function cleanTags(tags: string[], blockedWords: Parameters<typeof maskText>[1]): string[] {
+  const seen = new Set<string>();
+  return tags.map((t) => maskText(t.replace(/\s+/g, ' '), blockedWords)).filter((t) => !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()));
+}
 
 /** Refuse a venue that doesn't exist or that this event's plan doesn't include. */
 function checkVenue(venueId: string | undefined, ent: EventEntitlements) {
@@ -124,6 +132,7 @@ export function serializeMeeting(m: Meeting, appUrl: string) {
     registrationOpen: m.registrationOpen,
     questions: m.questions,
     venueId: m.venueId,
+    interestTags: m.interestTags,
     coverUrl: coverUrl(m),
     startedAt: m.startedAt,
     endedAt: m.endedAt,
@@ -227,6 +236,8 @@ async function issueJoin(
     role,
     /** Which venue to build. An unknown id (an older server's venue) falls back to The Atrium. */
     venueId: venueById(meeting.venueId)?.id ?? 'atrium',
+    /** The organiser's interest tags, for matchmaking. */
+    interestTags: meeting.interestTags,
     /** The stage starts roped off when the host pre-agreed who presents. */
     stageRestricted: meeting.presenterEmails.length > 0,
     /** Events are never cut off by a plan; kept for older clients. */
@@ -272,6 +283,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     const { org } = await requireOrgRole(db, user, req.params.orgId);
     const body = meetingInput.parse(req.body ?? {});
     body.title = maskText(body.title, blockedWords);
+    if (body.interestTags) body.interestTags = cleanTags(body.interestTags, blockedWords);
     // A new event has no unlocks yet, so the plan alone decides.
     checkVenue(body.venueId, eventEntitlements(effectivePlan(org)));
     let meeting: Meeting | undefined;
@@ -317,6 +329,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     requireHost(access);
     const body = meetingInput.partial().parse(req.body ?? {});
     if (body.title) body.title = maskText(body.title, blockedWords);
+    if (body.interestTags) body.interestTags = cleanTags(body.interestTags, blockedWords);
     // Saving the venue it already has is always fine (the plan may have changed since).
     if (body.venueId !== undefined && body.venueId !== access.meeting.venueId) checkVenue(body.venueId, await entitlementsFor(db, access.meeting, access.org));
     const [updated] = await db.update(meetings).set(body).where(eq(meetings.id, access.meeting.id)).returning();

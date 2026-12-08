@@ -1007,7 +1007,7 @@ function buildProp({ group, boxes, addBox, tickers }: Ctx, p: PropDef, brand: Br
             c.fillText('WINGMATE', w / 2, h * 0.38);
             c.font = '600 24px system-ui, sans-serif';
             c.fillText('who should I meet?', w / 2, h * 0.62);
-            c.fillText('press M', w / 2, h * 0.84);
+            c.fillText('press J', w / 2, h * 0.84);
           }),
           toneMapped: false,
         }),

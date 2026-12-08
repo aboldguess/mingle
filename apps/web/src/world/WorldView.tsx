@@ -6,6 +6,7 @@ import { BotCrowd } from './bots';
 import { Captioner, captionsSupported } from './captions';
 import { World } from './engine';
 import { findMatches, type Match } from './match';
+import { DEMO_INTERESTS, MAX_INTERESTS, MAX_WAVES, WingmatePanel, type WingmateState } from './wingmate';
 import { api } from '../api';
 import { connectOnLinkedIn, linkedInNote, normaliseLinkedIn } from '../linkedin';
 import { BoardEditor, CardsPanel, PeoplePanel, type PersonRow } from './panels';
@@ -19,6 +20,7 @@ import { isTouchDevice, loadAdvancedTouch, saveAdvancedTouch, Thumbstick, useTou
 
 /** People you blocked at an event stay blocked if you reload or rejoin it (this browser only). */
 const blockedKey = (code?: string) => `mingle.blocked.${code ?? 'solo'}`;
+const interestsKey = (code?: string) => `mingle.interests.${code ?? 'solo'}`;
 function loadBlocked(code?: string): string[] {
   try {
     const v = JSON.parse(localStorage.getItem(blockedKey(code)) ?? '[]');
@@ -51,6 +53,8 @@ export interface WorldViewProps {
   joinToken?: string;
   /** Which venue the event is in (a VenueDef id); The Atrium when left out. */
   venue?: string;
+  /** The organiser's interest tags for Wingmate; a demo set when there are none. */
+  interestTags?: string[];
   /** Solo demo: start with the camera on (chosen before joining). */
   soloCamera?: { deviceId: string };
   planLimitEndsAt?: string | null;
@@ -170,7 +174,12 @@ function Venue(props: WorldViewProps) {
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatText, setChatText] = useState('');
-  const [panel, setPanel] = useState<'people' | 'cards' | null>(null);
+  const [panel, setPanel] = useState<'people' | 'cards' | 'wingmate' | null>(null);
+  const interestTags = props.interestTags?.length ? props.interestTags : DEMO_INTERESTS;
+  const [interests, setInterestsState] = useState<string[]>(() => loadJson<string[]>(interestsKey(props.code), []).filter((t) => interestTags.includes(t)).slice(0, MAX_INTERESTS));
+  const [waves, setWaves] = useState<WingmateState>(() => ({ outgoing: new Set(), incoming: new Map(), mutual: new Map() }));
+  const wavesRef = useRef(waves);
+  wavesRef.current = waves;
   const [splat, setSplat] = useState<{ by: string; at: number } | null>(null);
   const [timesSplatted, setTimesSplatted] = useState(0);
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -302,7 +311,7 @@ function Venue(props: WorldViewProps) {
       const session = new WorldSession(room, world, props.color, { stageRestricted: props.stageRestricted });
       sessionRef.current = session;
       (window as unknown as { __mingleSession?: WorldSession }).__mingleSession = session;
-      session.setProfile(props.profile ?? {});
+      session.setProfile({ ...(props.profile ?? {}), interests });
       void getSite().then((site) => (session.blockedWords = new Set(site.blockedWords)));
       for (const id of loadBlocked(props.code)) session.setBlocked(id, true);
       session.events = {
@@ -326,6 +335,7 @@ function Venue(props: WorldViewProps) {
         },
         onSummon: (by) => toast(`${by} is calling everyone to the auditorium.`, { label: 'Take me there', run: goToAuditorium }, 15000),
         onAnnounce: (text, by) => setAnnouncement({ text, by, at: Date.now() }),
+        onWave: (id, name) => wavedAtRef.current(id, name),
         onConnection: (state) => setConnection(state),
         onGroups: (table, by) => {
           if (table === null) {
@@ -750,7 +760,63 @@ function Venue(props: WorldViewProps) {
     closeChat(true);
   };
 
-  const togglePanel = (which: 'people' | 'cards') => {
+  /** Someone waved at us. If we'd already waved at them, it's a match. */
+  const wavedAt = (id: string, name: string) => {
+    const w = wavesRef.current;
+    if (w.mutual.has(id)) return;
+    if (w.outgoing.has(id)) {
+      matchWith(id, name);
+      return;
+    }
+    if (w.incoming.size >= 10) return;
+    setWaves((s) => ({ ...s, incoming: new Map(s.incoming).set(id, name) }));
+    toast(`👋 ${name} waved at you from Wingmate.`, { label: 'Wave back', run: () => waveAt(id, name) }, 12000);
+  };
+  const wavedAtRef = useRef(wavedAt);
+  wavedAtRef.current = wavedAt;
+
+  const matchWith = (id: string, name: string) => {
+    setWaves((s) => {
+      const outgoing = new Set(s.outgoing);
+      outgoing.delete(id);
+      const incoming = new Map(s.incoming);
+      incoming.delete(id);
+      return { outgoing, incoming, mutual: new Map(s.mutual).set(id, name) };
+    });
+    worldRef.current?.getAvatar(id)?.setBeacon(true);
+    toast(`✨ You and ${name} both waved. Follow the pink beacon!`, { label: 'Take me there', run: () => goTo(id) }, 12000);
+  };
+
+  /** Wave at someone (or wave back). Only they see it. */
+  const waveAt = (id: string, name: string) => {
+    const w = wavesRef.current;
+    if (w.mutual.has(id) || w.outgoing.has(id)) return;
+    if (w.incoming.has(id)) {
+      sessionRef.current?.wave(id);
+      matchWith(id, name);
+      return;
+    }
+    if (w.outgoing.size >= MAX_WAVES) {
+      toast(`You have ${MAX_WAVES} waves waiting for an answer. Go say hello in person!`);
+      return;
+    }
+    setWaves((s) => ({ ...s, outgoing: new Set(s.outgoing).add(id) }));
+    if (sessionRef.current) sessionRef.current.wave(id);
+    else if (id.startsWith('bot-')) {
+      // Demo bots are friendly: most wave back after a moment.
+      if (Math.random() < 0.8) setTimeout(() => wavedAtRef.current(id, name), 1500 + Math.random() * 1500);
+    }
+    toast(`You waved at ${name}. If they wave back you’ll both get a beacon.`);
+  };
+
+  const setInterests = (tags: string[]) => {
+    setInterestsState(tags);
+    saveJson(interestsKey(props.code), tags);
+    const session = sessionRef.current;
+    if (session) session.setProfile({ ...session.profile, interests: tags });
+  };
+
+  const togglePanel = (which: 'people' | 'cards' | 'wingmate') => {
     setPanel((p) => {
       if (p !== which) worldRef.current?.unlock(); // free the mouse so the list can be clicked
       return p === which ? null : which;
@@ -935,6 +1001,7 @@ function Venue(props: WorldViewProps) {
       else if (e.code === 'KeyR') toggleHand();
       else if (e.code === 'KeyE') giveCard();
       else if (e.code === 'KeyK') togglePanel('cards');
+      else if (e.code === 'KeyJ') togglePanel('wingmate');
       else if (e.code === 'KeyB') openBoard();
       else if (e.code === 'KeyL') pickSlides();
       else if (deckRef.current && (e.code === 'PageDown' || e.code === 'BracketRight')) {
@@ -962,14 +1029,17 @@ function Venue(props: WorldViewProps) {
   useEffect(() => {
     const myTag = mode === 'live' ? sessionRef.current?.profile.tag : props.profile?.tag;
     const myGoal = mode === 'live' ? sessionRef.current?.profile.goal : props.profile?.goal;
-    if (!myTag && !myGoal) return;
+    if (!myTag && !myGoal && interests.length === 0) {
+      setMatches([]);
+      return;
+    }
     const check = () => {
       const session = sessionRef.current;
       const others =
         mode === 'live' && room && session
-          ? [...room.remoteParticipants.values()].map((p) => ({ id: p.identity, name: p.name || 'Guest', tag: session.profiles.get(p.identity)?.tag, goal: session.profiles.get(p.identity)?.goal }))
+          ? [...room.remoteParticipants.values()].map((p) => ({ id: p.identity, name: p.name || 'Guest', tag: session.profiles.get(p.identity)?.tag, goal: session.profiles.get(p.identity)?.goal, interests: session.profiles.get(p.identity)?.interests }))
           : (botsRef.current?.roster ?? []);
-      const found = findMatches({ tag: myTag, goal: myGoal }, others);
+      const found = findMatches({ tag: myTag, goal: myGoal, interests }, others);
       setMatches(found.slice(0, 5));
       // Nudge at most once every couple of minutes; the People panel lists the rest.
       const fresh = found.find((m) => !matchedRef.current.has(m.id));
@@ -979,13 +1049,45 @@ function Venue(props: WorldViewProps) {
         toast(`Worth meeting: ${fresh.name} ${fresh.reason}.`, { label: 'Take me there', run: () => worldRef.current?.teleportTo(fresh.id) }, 9000);
       }
     };
-    const first = setTimeout(check, 6000);
-    const t = setInterval(check, 20000);
+    const first = setTimeout(check, panel === 'wingmate' ? 0 : 6000);
+    const t = setInterval(check, panel === 'wingmate' ? 5000 : 20000);
     return () => {
       clearTimeout(first);
       clearInterval(t);
     };
-  }, [mode, room, props.profile, toast]);
+  }, [mode, room, props.profile, toast, interests, panel]);
+
+  // Wingmate beacons: a match's beacon goes out once you meet them (or after ten minutes),
+  // and the kiosks remind you that J opens Wingmate.
+  const kioskHinted = useRef(0);
+  useEffect(() => {
+    const started = new Map<string, number>();
+    const t = setInterval(() => {
+      const w = worldRef.current;
+      if (!w) return;
+      for (const [id] of wavesRef.current.mutual) {
+        if (!started.has(id)) started.set(id, Date.now());
+        const p = w.remotePosition(id);
+        const met = p && Math.hypot(p.x - w.pos.x, p.z - w.pos.z) < 2.5;
+        if (met || !p || Date.now() - started.get(id)! > 600_000) {
+          w.getAvatar(id)?.setBeacon(false);
+          started.delete(id);
+          setWaves((s) => {
+            const mutual = new Map(s.mutual);
+            mutual.delete(id);
+            return { ...s, mutual };
+          });
+          if (met) toast(`You found ${wavesRef.current.mutual.get(id) ?? 'them'}. Say hello!`);
+        }
+      }
+      if (Date.now() - kioskHinted.current > 90_000 && w.venue.kiosks.some((k) => Math.hypot(k.x - w.pos.x, k.y - w.pos.z) < 2.2)) {
+        kioskHinted.current = Date.now();
+        toast('💘 Wingmate kiosk: press J to find people worth meeting.', { label: 'Open Wingmate', run: () => togglePanel('wingmate') });
+      }
+    }, 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [toast]);
 
   const secondsLeft = useCountdown(props.planLimitEndsAt ?? null);
   const recentChat = chat.filter((c) => chatOpen || Date.now() - c.at < 12000).slice(-6);
@@ -1177,6 +1279,7 @@ function Venue(props: WorldViewProps) {
           <button className={`hud-btn ${frontRow ? 'on' : ''}`} onClick={toggleFrontRow} title="Front-row view of the big screen (F)">🎬<span>Front row</span></button>
           <button className={`hud-btn ${panel === 'people' ? 'on' : ''}`} onClick={() => togglePanel('people')} title="People (Tab)">👥<span>People {people.length}</span></button>
           <button className={`hud-btn ${chatOpen ? 'on' : ''}`} onClick={openChat} title="Chat (Enter)">💬<span>Chat</span></button>
+          <button className={`hud-btn ${panel === 'wingmate' ? 'on' : ''}`} onClick={() => togglePanel('wingmate')} title="Wingmate: who should I meet? (J)">💘<span>Wingmate{waves.incoming.size ? ` ${waves.incoming.size}` : ''}</span></button>
           <button className={`hud-btn ${panel === 'cards' ? 'on' : ''}`} onClick={() => togglePanel('cards')} title="Business cards: E to give yours, K to view">🪪<span>Cards {cards.length || ''}</span></button>
           {touch && <button className="hud-btn" onClick={giveCard} title="Give your card to the person next to you">🤝<span>Give card</span></button>}
           <button className={`hud-btn ${handUp ? 'on' : ''}`} onClick={toggleHand} title="Raise hand (R)">✋<span>{handUp ? 'Lower' : 'Raise'}</span></button>
@@ -1277,7 +1380,7 @@ function Venue(props: WorldViewProps) {
               <span><kbd>M</kbd> mute · <kbd>C</kbd> camera</span>
               <span><kbd>L</kbd> slides · <kbd>P</kbd> share (on stage)</span>
               <span><kbd>Enter</kbd> chat · <kbd>1</kbd>–<kbd>6</kbd> react</span>
-              <span><kbd>Tab</kbd> people · <kbd>K</kbd> cards</span>
+              <span><kbd>Tab</kbd> people · <kbd>K</kbd> cards · <kbd>J</kbd> Wingmate</span>
               <span>Click the map to teleport</span>
               <span><kbd>Click</kbd> confetti (lobby only)</span>
               <span><kbd>V</kbd> third person</span>
@@ -1327,6 +1430,19 @@ function Venue(props: WorldViewProps) {
           onStroke={drawStroke}
           onClear={() => wipeBoard(board)}
           onClose={() => setBoard(null)}
+        />
+      )}
+      {panel === 'wingmate' && (
+        <WingmatePanel
+          tags={interestTags}
+          picked={interests}
+          onPick={setInterests}
+          matches={matches}
+          waves={waves}
+          hasProfile={Boolean((sessionRef.current?.profile ?? props.profile)?.tag || (sessionRef.current?.profile ?? props.profile)?.goal)}
+          onWave={waveAt}
+          onGoTo={goTo}
+          onClose={() => setPanel(null)}
         />
       )}
       {panel === 'cards' && <CardsPanel cards={cards} eventTitle={props.title} onClose={() => setPanel(null)} />}

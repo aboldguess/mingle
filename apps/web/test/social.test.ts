@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { cleanLook } from '../src/world/avatar';
-import { findMatches, keywords } from '../src/world/match';
+import { cleanInterests, findMatches, keywords } from '../src/world/match';
 import { ATRIUM } from '../src/world/venues/atrium';
 import { venueZones } from '../src/world/venues/zones';
 import { cleanStroke } from '../src/world/whiteboard';
@@ -21,6 +21,27 @@ describe('matchmaking', () => {
     ]);
     expect(matches.map((m) => m.id)).toEqual(['a', 'c']);
     expect(matches[0]!.reason).toContain('pitch decks');
+  });
+
+  it('pairs goals that fit together, like hiring and looking for work', () => {
+    const matches = findMatches({ goal: 'hiring a Rust engineer' }, [
+      { id: 'a', name: 'Ann', goal: 'find my next job' },
+      { id: 'b', name: 'Bob', goal: 'hire designers' },
+    ]);
+    expect(matches.map((m) => m.id)).toEqual(['a']);
+    expect(matches[0]!.reason).toBe('is looking for work');
+    expect(findMatches({ goal: 'raise a seed round' }, [{ id: 'v', name: 'Vic', goal: 'invest in climate startups' }])[0]!.reason).toBe('invests');
+  });
+
+  it('counts shared interest tags', () => {
+    const matches = findMatches({ interests: ['Climate tech', 'Rust'] }, [
+      { id: 'a', name: 'Ann', interests: ['rust', 'climate tech'] },
+      { id: 'b', name: 'Bob', interests: ['Golf'] },
+      { id: 'c', name: 'Cat', interests: ['Rust'] },
+    ]);
+    expect(matches.map((m) => m.id)).toEqual(['a', 'c']);
+    expect(matches[0]!.reason).toBe('you both picked rust and climate tech');
+    expect(cleanInterests(['  AI ', 'ai', 42, 'x'.repeat(50), 'B', 'C', 'D', 'E'])).toEqual(['AI', 'x'.repeat(30), 'B', 'C', 'D']);
   });
 
   it('finds nothing when you have not said what you are after', () => {
