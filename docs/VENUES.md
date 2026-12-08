@@ -94,6 +94,16 @@ New for venues with more than one main hall:
 
 The new block that expo areas are made of. Each booth belongs to one exhibitor.
 
+> **Built so far** (The Rooftop and The Arcade): exhibitors per event (company, colour, staff emails)
+> in the event editor; the booth API with server-side staff checks and server-only broadcasts; GLB
+> models checked in a child process and stored by hash; STL, OBJ and self-contained glTF converted to
+> GLB in the browser; models on the plinths (loaded within 30 m) and a close-up inspector; the booth
+> TV in Loop and Manual; the card bowl. Differences from the plan below: booth files live in
+> Postgres (`booth_assets`), like event covers, so `mingle backup` already includes them and Docker
+> needs no extra volume; Draco and meshopt files are refused rather than decoded, and textures are
+> not yet resized; the TV's Live mode, the staff gizmo, host moderation of models and the lead report
+> are still to come.
+
 ```
           back wall: exhibitor logo and colours
    +------------------------------------------------+

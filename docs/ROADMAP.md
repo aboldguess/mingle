@@ -420,6 +420,10 @@ sponsor. *Size: M.*
 The ten proposed venues, their shared building blocks and the build order are in
 [VENUES.md](VENUES.md).
 
+**Progress:** venues are now data, and the event editor has a venue picker. Built: The Atrium (free),
+The Bunker, The Rooftop and The Arcade (Host and up), exhibitor booths (3D models, booth TV, card
+bowl) and Wingmate matchmaking (interest tags, paired goals, private waves).
+
 - **Venue packs**: rooftop bar (relaxed networking), expo hall (chunk 7), campus quad, boardroom for
   small groups. Each must stay calm and content-first.
 - **Venue picker** per event and per Space.
