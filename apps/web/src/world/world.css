@@ -287,3 +287,16 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .tag-chip.on { background: #ff6fa3; border-color: #ff6fa3; color: #fff; }
 .tag-chip:disabled { opacity: 0.45; cursor: default; }
 .wingmate-row { display: grid; grid-template-columns: 1fr auto; gap: 0.4rem; align-items: center; padding: 0.35rem 0; border-top: 1px solid rgb(255 255 255 / 0.08); }
+
+/* Exhibitor booths */
+.booth-panel { display: flex; flex-direction: column; gap: 0.55rem; }
+.booth-swatch { display: inline-block; width: 0.8em; height: 0.8em; border-radius: 3px; vertical-align: -0.05em; }
+.booth-model { padding: 0.35rem 0; border-top: 1px solid rgb(255 255 255 / 0.08); display: flex; flex-direction: column; gap: 0.25rem; }
+.booth-caption { font: inherit; font-size: 0.8rem; padding: 0.2rem 0.4rem; border-radius: 6px; border: 1px solid rgb(255 255 255 / 0.2); background: rgb(255 255 255 / 0.06); color: inherit; width: 100%; box-sizing: border-box; }
+.booth-rule { border: 0; border-top: 1px solid rgb(255 255 255 / 0.15); margin: 0.2rem 0; width: 100%; }
+.booth-panel .seg { display: flex; gap: 0.3rem; }
+.booth-panel input[type='range'] { width: 100%; }
+.model-viewer { color: var(--text); max-width: 720px; display: flex; flex-direction: column; gap: 0.5rem; }
+.model-viewer-canvas { height: min(60vh, 480px); border-radius: 10px; background: radial-gradient(circle at 50% 40%, #3a4152, #1b1f28); display: grid; place-items: center; overflow: hidden; }
+.model-viewer-canvas canvas { width: 100%; height: 100%; display: block; }
+.chip-booth { background: rgb(255 111 163 / 0.18); }

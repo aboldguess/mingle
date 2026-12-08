@@ -1,7 +1,15 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Meeting } from '../api';
 import { useOrg } from './AppShell';
 import { VenuePicker } from './VenuePicker';
+import { getVenueDef } from '../world/venues';
+
+interface ExhibitorRow {
+  slot: string;
+  name: string;
+  color: string;
+  staff: string;
+}
 
 function toLocalInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -72,6 +80,22 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
   const [tab, setTab] = useState<'basics' | 'page' | 'people'>('basics');
   const fileRef = useRef<HTMLInputElement>(null);
   const zones = useMemo(() => timeZones(form.timeZone), [form.timeZone]);
+  const boothSlots = getVenueDef(form.venueId).booths ?? [];
+  // Exhibitors: one row per booth slot in the venue; an empty name leaves the booth free.
+  const [exhibitors, setExhibitors] = useState<Record<string, ExhibitorRow>>({});
+  const [exhibitorsLoaded, setExhibitorsLoaded] = useState(!editing);
+  const [exhibitorsTouched, setExhibitorsTouched] = useState(false);
+  useEffect(() => {
+    if (!editing) return;
+    api<{ exhibitors: Array<{ slot: string; name: string; color: string; staffEmails?: string[] }> }>(`/meetings/${meeting!.code}/exhibitors`)
+      .then(({ exhibitors: list }) => setExhibitors(Object.fromEntries(list.map((x) => [x.slot, { slot: x.slot, name: x.name, color: x.color, staff: (x.staffEmails ?? []).join(', ') }]))))
+      .catch(() => {})
+      .finally(() => setExhibitorsLoaded(true));
+  }, [editing, meeting]);
+  const setExhibitor = (slot: string, patch: Partial<ExhibitorRow>) => {
+    setExhibitorsTouched(true);
+    setExhibitors((all) => ({ ...all, [slot]: { slot, name: '', color: '#5b6170', staff: '', ...all[slot], ...patch } }));
+  };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -105,6 +129,13 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.error?.message ?? 'The cover image could not be uploaded');
       } else if (editing && !coverUrl && meeting!.coverUrl) {
         await api(`/meetings/${saved.code}/cover`, { method: 'DELETE' });
+      }
+      if (exhibitorsTouched && exhibitorsLoaded) {
+        const list = boothSlots
+          .map((b) => exhibitors[b.id])
+          .filter((x): x is ExhibitorRow => Boolean(x?.name.trim()))
+          .map((x) => ({ slot: x.slot, name: x.name.trim(), color: x.color, staffEmails: emails(x.staff) }));
+        await api(`/meetings/${saved.code}/exhibitors`, { method: 'PUT', body: { exhibitors: list } });
       }
       onCreated(saved);
     } catch (err) {
@@ -213,6 +244,28 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
             Sponsor staff <span className="small muted">(a sponsor badge in the People list)</span>
             <input value={form.sponsors} onChange={(e) => setForm({ ...form, sponsors: e.target.value })} placeholder="booth@sponsor.com" />
           </label>
+          {boothSlots.length > 0 && (
+            <div className="stack" style={{ gap: '0.4rem' }}>
+              <span className="small" style={{ fontWeight: 500 }}>
+                Exhibitor booths <span className="muted">({getVenueDef(form.venueId).name} has {boothSlots.length}. Staff run their booth’s TV and 3D models when they stand in it.)</span>
+              </span>
+              {!exhibitorsLoaded ? (
+                <span className="small muted">Loading…</span>
+              ) : (
+                boothSlots.map((b, i) => {
+                  const x = exhibitors[b.id];
+                  return (
+                    <div key={b.id} className="exhibitor-row">
+                      <span className="small muted">Booth {i + 1}</span>
+                      <input aria-label={`Booth ${i + 1} company`} value={x?.name ?? ''} onChange={(e) => setExhibitor(b.id, { name: e.target.value })} placeholder="Company (empty = free booth)" maxLength={60} />
+                      <input aria-label={`Booth ${i + 1} colour`} type="color" value={x?.color ?? '#5b6170'} onChange={(e) => setExhibitor(b.id, { color: e.target.value })} />
+                      <input aria-label={`Booth ${i + 1} staff`} value={x?.staff ?? ''} onChange={(e) => setExhibitor(b.id, { staff: e.target.value })} placeholder="Staff emails" />
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          )}
         </div>
 
         <div className="row" style={{ justifyContent: 'flex-end' }}>

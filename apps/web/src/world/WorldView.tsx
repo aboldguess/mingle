@@ -3,6 +3,9 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ProfileInput } from '../components/AvatarColorPicker';
 import { DEFAULT_CAM, DEFAULT_LOOK, type Gesture, GESTURES } from './avatar';
 import { BotCrowd } from './bots';
+import { BoothPanel, type BoothUpdate, ModelViewer } from './booth-panel';
+import { BoothRuntime, type BoothModel, type BoothState, DEMO_BOOTHS, demoDeck } from './booths';
+import { sha256, toGlb } from './model-import';
 import { Captioner, captionsSupported } from './captions';
 import { World } from './engine';
 import { findMatches, type Match } from './match';
@@ -174,7 +177,15 @@ function Venue(props: WorldViewProps) {
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatText, setChatText] = useState('');
-  const [panel, setPanel] = useState<'people' | 'cards' | 'wingmate' | null>(null);
+  const [panel, setPanel] = useState<'people' | 'cards' | 'wingmate' | 'booth' | null>(null);
+  const boothsRef = useRef<BoothRuntime | null>(null);
+  /** Solo demo: models and decks you add stay in this browser, as object URLs by hash. */
+  const localAssetsRef = useRef(new Map<string, string>());
+  const [boothStates, setBoothStates] = useState<Record<string, BoothState>>({});
+  const [inBooth, setInBooth] = useState<string | null>(null);
+  const [boothBusy, setBoothBusy] = useState<string | null>(null);
+  const [inspecting, setInspecting] = useState<BoothModel | null>(null);
+  const droppedRef = useRef(new Set<string>());
   const interestTags = props.interestTags?.length ? props.interestTags : DEMO_INTERESTS;
   const [interests, setInterestsState] = useState<string[]>(() => loadJson<string[]>(interestsKey(props.code), []).filter((t) => interestTags.includes(t)).slice(0, MAX_INTERESTS));
   const [waves, setWaves] = useState<WingmateState>(() => ({ outgoing: new Set(), incoming: new Map(), mutual: new Map() }));
@@ -307,6 +318,38 @@ function Venue(props: WorldViewProps) {
       if (near) doneTip('talk');
     });
 
+    // Exhibitor booths: fascia, looping TV and models on the plinths.
+    const demoDecks = new Map<string, ReturnType<typeof demoDeck>>();
+    const booths = new BoothRuntime(world.venue, {
+      assetUrl: (h) => localAssetsRef.current.get(h) ?? `/api/booth-assets/${h}`,
+      localDeck: (k) => demoDecks.get(k) ?? null,
+      player: () => world.pos,
+    });
+    boothsRef.current = booths;
+    const unBooths = world.onFrame((dt) => booths.tick(dt));
+    if (booths.slots.length && mode === 'live' && props.code) {
+      void fetch(`/api/meetings/${props.code}/booths`, { credentials: 'same-origin', headers: props.joinToken ? { 'x-mingle-token': props.joinToken } : {} })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data: { serverTime: number; booths: BoothState[] } | null) => {
+          if (!data || boothsRef.current !== booths) return;
+          booths.clockOffset = data.serverTime - Date.now();
+          for (const b of data.booths) booths.apply(b.slot, b);
+          setBoothStates(Object.fromEntries(data.booths.map((b) => [b.slot, b])));
+        })
+        .catch(() => {});
+    } else if (booths.slots.length) {
+      // Solo demo: made-up exhibitors, and you're staff everywhere so you can try the controls.
+      const demo: Record<string, BoothState> = {};
+      booths.slots.forEach((slot, i) => {
+        const d = DEMO_BOOTHS[i % DEMO_BOOTHS.length]!;
+        const key = `demo-${i}`;
+        demoDecks.set(key, demoDeck(d.name, d.color, d.slides));
+        demo[slot] = { slot, name: d.name, color: d.color, tagline: d.tagline, link: d.link, staff: true, models: [], tv: { mode: 'loop', deck: key, deckName: 'Demo slides', seconds: 6, loopStart: Date.now() - i * 2000, index: 0, changedAt: 0 } };
+        booths.apply(slot, demo[slot]);
+      });
+      setBoothStates(demo);
+    }
+
     if (mode === 'live' && room) {
       const session = new WorldSession(room, world, props.color, { stageRestricted: props.stageRestricted });
       sessionRef.current = session;
@@ -336,6 +379,11 @@ function Venue(props: WorldViewProps) {
         onSummon: (by) => toast(`${by} is calling everyone to the auditorium.`, { label: 'Take me there', run: goToAuditorium }, 15000),
         onAnnounce: (text, by) => setAnnouncement({ text, by, at: Date.now() }),
         onWave: (id, name) => wavedAtRef.current(id, name),
+        onBooth: (b) => applyBoothRef.current(b),
+        onLead: (slot, card) => {
+          addCard(card);
+          toast(`🥣 ${card.name} dropped their card in your booth’s bowl. It’s in your Cards.`, undefined, 8000);
+        },
         onConnection: (state) => setConnection(state),
         onGroups: (table, by) => {
           if (table === null) {
@@ -383,6 +431,11 @@ function Venue(props: WorldViewProps) {
     return () => {
       clearInterval(mapTimer);
       unFrame();
+      unBooths();
+      booths.dispose();
+      boothsRef.current = null;
+      for (const url of localAssetsRef.current.values()) URL.revokeObjectURL(url);
+      localAssetsRef.current.clear();
       deckRef.current?.dispose();
       deckRef.current = null;
       deckTrackRef.current?.stop();
@@ -760,6 +813,129 @@ function Venue(props: WorldViewProps) {
     closeChat(true);
   };
 
+  /** Show a booth's new state. Broadcasts don't say who is staff, so keep what we knew. */
+  const applyBooth = (b: BoothState) => {
+    setBoothStates((all) => {
+      const prev = all[b.slot];
+      const next = { ...b, staff: b.staff || Boolean(prev?.staff), staffEmails: b.staffEmails ?? prev?.staffEmails };
+      boothsRef.current?.apply(b.slot, next);
+      return { ...all, [b.slot]: next };
+    });
+  };
+  const applyBoothRef = useRef(applyBooth);
+  applyBoothRef.current = applyBooth;
+
+  /** Run a booth change: through the server in a live event, or right here in the solo demo. */
+  const boothCall = async (label: string, live: () => Promise<Response>, solo: () => Promise<BoothState | null>) => {
+    setBoothBusy(label);
+    try {
+      if (mode === 'live') {
+        const res = await live();
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error?.message ?? `That didn’t work (${res.status}).`);
+        if (data?.booth) applyBooth(data.booth as BoothState);
+      } else {
+        const next = await solo();
+        if (next) applyBooth(next);
+      }
+    } catch (err) {
+      toast((err as Error).message || 'That didn’t work.', undefined, 8000);
+    } finally {
+      setBoothBusy(null);
+    }
+  };
+  const boothUrl = (slot: string, rest = '') => `/api/meetings/${props.code}/booths/${slot}${rest}`;
+
+  const uploadBoothModel = (slot: string, file: File) =>
+    boothCall(
+      `Checking ${file.name}…`,
+      async () => fetch(boothUrl(slot, `/models?name=${encodeURIComponent(file.name)}`), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'model/gltf-binary' }, body: await toGlb(file) }),
+      async () => {
+        const glb = await toGlb(file);
+        const hash = await sha256(glb);
+        if (!localAssetsRef.current.has(hash)) localAssetsRef.current.set(hash, URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' })));
+        const b = boothStates[slot]!;
+        if (b.models.some((m) => m.hash === hash)) return null;
+        const plinths = boothPlinths(slot);
+        const name = file.name.replace(/\.(glb|gltf|stl|obj)$/i, '').slice(0, 60) || 'Model';
+        return { ...b, models: [...b.models, { hash, name, caption: '', onShow: b.models.filter((m) => m.onShow).length < plinths, triangles: 0 }] };
+      },
+    );
+
+  const uploadBoothDeck = (slot: string, file: File) =>
+    boothCall(
+      `Uploading ${file.name}…`,
+      async () => {
+        const pdf = isPowerPoint(file) ? await convertDeck(file, props.code ? { code: props.code, joinToken: props.joinToken } : undefined) : await file.arrayBuffer();
+        return fetch(boothUrl(slot, `/deck?name=${encodeURIComponent(file.name)}`), { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/pdf' }, body: pdf });
+      },
+      async () => {
+        const pdf = isPowerPoint(file) ? await convertDeck(file) : await file.arrayBuffer();
+        const hash = await sha256(pdf);
+        if (!localAssetsRef.current.has(hash)) localAssetsRef.current.set(hash, URL.createObjectURL(new Blob([pdf], { type: 'application/pdf' })));
+        const b = boothStates[slot]!;
+        return { ...b, tv: { ...b.tv, deck: hash, deckName: file.name.replace(/\.(pdf|pptx?)$/i, ''), mode: 'loop', loopStart: Date.now(), index: 0 } };
+      },
+    );
+
+  const updateBooth = (slot: string, patch: BoothUpdate) =>
+    boothCall(
+      'Saving…',
+      () => fetch(boothUrl(slot), { method: 'PUT', credentials: 'same-origin', headers: { 'content-type': 'application/json' }, body: JSON.stringify(patch) }),
+      async () => {
+        const b = boothStates[slot]!;
+        const tv = { ...b.tv };
+        if (patch.tv) {
+          if (patch.tv.seconds !== undefined) tv.seconds = patch.tv.seconds;
+          if (patch.tv.mode && patch.tv.mode !== tv.mode) {
+            tv.mode = patch.tv.mode;
+            if (tv.mode === 'loop') tv.loopStart = Date.now();
+          }
+          if (patch.tv.index !== undefined) tv.index = patch.tv.index;
+          if (tv.mode === 'manual') tv.changedAt = Date.now();
+        }
+        const byHash = new Map(b.models.map((m) => [m.hash, m]));
+        let shown = 0;
+        const models = patch.models
+          ? patch.models.map((m) => {
+              const onShow = m.onShow && shown < boothPlinths(slot);
+              if (onShow) shown++;
+              return { ...byHash.get(m.hash)!, caption: m.caption, onShow };
+            })
+          : b.models;
+        return { ...b, tv, models, tagline: patch.tagline ?? b.tagline, link: patch.link ?? b.link };
+      },
+    );
+
+  const removeBoothDeck = (slot: string) =>
+    boothCall(
+      'Removing the slides…',
+      () => fetch(boothUrl(slot, '/deck'), { method: 'DELETE', credentials: 'same-origin' }),
+      async () => ({ ...boothStates[slot]!, tv: { ...boothStates[slot]!.tv, deck: null, deckName: '' } }),
+    );
+
+  const dropCardInBowl = (slot: string) => {
+    const b = boothStates[slot];
+    if (!b) return;
+    droppedRef.current.add(slot);
+    rerender();
+    if (mode !== 'live' || !props.code || !props.joinToken) {
+      toast(`Your card is in ${b.name}’s bowl. (In a real event their staff get it in their connections book.)`);
+      return;
+    }
+    const p = props.profile;
+    void fetch(boothUrl(slot, '/card'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json', 'x-mingle-token': props.joinToken },
+      body: JSON.stringify({ card: { name: props.name, tag: p?.tag ?? '', goal: p?.goal ?? '', contact: p?.contact ?? '', pronouns: p?.pronouns ?? '', linkedin: normaliseLinkedIn(p?.linkedin ?? '') ?? '', color: props.color, look: p?.look ?? null } }),
+    })
+      .then((r) => toast(r.ok ? `Your card is in ${b.name}’s bowl. Their staff will be in touch.` : 'Couldn’t drop your card just now. Try again in a moment.'))
+      .catch(() => toast('Couldn’t drop your card just now. Try again in a moment.'));
+  };
+
+  const boothPlinths = (slot: string) => worldRef.current?.venue.booths.find((b) => b.slot.id === slot)?.plinths.length ?? 1;
+
   /** Someone waved at us. If we'd already waved at them, it's a match. */
   const wavedAt = (id: string, name: string) => {
     const w = wavesRef.current;
@@ -816,7 +992,7 @@ function Venue(props: WorldViewProps) {
     if (session) session.setProfile({ ...session.profile, interests: tags });
   };
 
-  const togglePanel = (which: 'people' | 'cards' | 'wingmate') => {
+  const togglePanel = (which: 'people' | 'cards' | 'wingmate' | 'booth') => {
     setPanel((p) => {
       if (p !== which) worldRef.current?.unlock(); // free the mouse so the list can be clicked
       return p === which ? null : which;
@@ -1002,6 +1178,7 @@ function Venue(props: WorldViewProps) {
       else if (e.code === 'KeyE') giveCard();
       else if (e.code === 'KeyK') togglePanel('cards');
       else if (e.code === 'KeyJ') togglePanel('wingmate');
+      else if (e.code === 'KeyI' && inBooth && boothStates[inBooth]) togglePanel('booth');
       else if (e.code === 'KeyB') openBoard();
       else if (e.code === 'KeyL') pickSlides();
       else if (deckRef.current && (e.code === 'PageDown' || e.code === 'BracketRight')) {
@@ -1056,6 +1233,23 @@ function Venue(props: WorldViewProps) {
       clearInterval(t);
     };
   }, [mode, room, props.profile, toast, interests, panel]);
+
+  // Which booth we're standing in; the booth panel closes when we walk away.
+  useEffect(() => {
+    const t = setInterval(() => {
+      const w = worldRef.current;
+      const b = w ? (boothsRef.current?.boothAt(w.pos.x, w.pos.z) ?? null) : null;
+      setInBooth((prev) => (prev === b ? prev : b));
+      if (!b) setPanel((p) => (p === 'booth' ? null : p));
+    }, 400);
+    return () => clearInterval(t);
+  }, []);
+  // Keep the booth panel's slide counter moving.
+  useEffect(() => {
+    if (panel !== 'booth') return;
+    const t = setInterval(rerender, 1000);
+    return () => clearInterval(t);
+  }, [panel, rerender]);
 
   // Wingmate beacons: a match's beacon goes out once you meet them (or after ten minutes),
   // and the kiosks remind you that J opens Wingmate.
@@ -1162,6 +1356,11 @@ function Venue(props: WorldViewProps) {
         </div>
         <div className="row hud-chips">
           <span className={`chip chip-${zone === 'stage' ? 'stage' : zoneKind(zone) ?? 'networking'}`}>{zoneLabel(zone)}</span>
+          {inBooth && boothStates[inBooth] && (
+            <button className="chip chip-btn chip-booth" onClick={() => togglePanel('booth')} title="See this booth (I)">
+              🏪 {boothStates[inBooth]!.name}{!touch && ' · I'}
+            </button>
+          )}
           {mode === 'solo' && !touch && <span className="chip">Solo demo</span>}
           {secondsLeft !== null && <span className={`chip ${secondsLeft < 300 ? 'chip-warn' : ''}`}>{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')} left</span>}
           {props.code && <button className="chip chip-btn" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
@@ -1380,7 +1579,7 @@ function Venue(props: WorldViewProps) {
               <span><kbd>M</kbd> mute · <kbd>C</kbd> camera</span>
               <span><kbd>L</kbd> slides · <kbd>P</kbd> share (on stage)</span>
               <span><kbd>Enter</kbd> chat · <kbd>1</kbd>–<kbd>6</kbd> react</span>
-              <span><kbd>Tab</kbd> people · <kbd>K</kbd> cards · <kbd>J</kbd> Wingmate</span>
+              <span><kbd>Tab</kbd> people · <kbd>K</kbd> cards · <kbd>J</kbd> Wingmate · <kbd>I</kbd> booth</span>
               <span>Click the map to teleport</span>
               <span><kbd>Click</kbd> confetti (lobby only)</span>
               <span><kbd>V</kbd> third person</span>
@@ -1430,6 +1629,31 @@ function Venue(props: WorldViewProps) {
           onStroke={drawStroke}
           onClear={() => wipeBoard(board)}
           onClose={() => setBoard(null)}
+        />
+      )}
+      {panel === 'booth' && inBooth && boothStates[inBooth] && (
+        <BoothPanel
+          booth={boothStates[inBooth]!}
+          plinths={boothPlinths(inBooth)}
+          pages={boothsRef.current?.pages(inBooth) ?? 0}
+          slide={boothsRef.current?.slide(inBooth) ?? 0}
+          busy={boothBusy}
+          canDropCard={!droppedRef.current.has(inBooth)}
+          onUploadModel={(f) => void uploadBoothModel(inBooth, f)}
+          onUploadDeck={(f) => void uploadBoothDeck(inBooth, f)}
+          onRemoveDeck={() => void removeBoothDeck(inBooth)}
+          onUpdate={(patch) => void updateBooth(inBooth, patch)}
+          onInspect={setInspecting}
+          onDropCard={() => dropCardInBowl(inBooth)}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {inspecting && (
+        <ModelViewer
+          url={localAssetsRef.current.get(inspecting.hash) ?? `/api/booth-assets/${inspecting.hash}`}
+          name={inspecting.name}
+          caption={inspecting.caption}
+          onClose={() => setInspecting(null)}
         />
       )}
       {panel === 'wingmate' && (

@@ -16,7 +16,7 @@ const MAX_BYTES = 40 * 1024 * 1024;
 type PdfDoc = import('pdfjs-dist').PDFDocumentProxy;
 
 let pdfjsReady: Promise<typeof import('pdfjs-dist')> | null = null;
-function loadPdfjs() {
+export function loadPdfjs() {
   // Loaded on first use so pdf.js stays out of the main bundle.
   pdfjsReady ??= Promise.all([import('pdfjs-dist'), import('pdfjs-dist/build/pdf.worker.min.mjs?url')]).then(([pdfjs, worker]) => {
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default;

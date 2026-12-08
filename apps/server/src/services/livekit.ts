@@ -1,4 +1,4 @@
-import { AccessToken, RoomServiceClient, TokenVerifier, TrackSource, WebhookReceiver, type WebhookEvent } from 'livekit-server-sdk';
+import { AccessToken, DataPacket_Kind, RoomServiceClient, TokenVerifier, TrackSource, WebhookReceiver, type WebhookEvent } from 'livekit-server-sdk';
 import type { Config } from '../config.js';
 
 export interface JoinGrant {
@@ -24,6 +24,8 @@ export interface MediaService {
   endRoom(roomName: string): Promise<void>;
   listParticipantCount(roomName: string): Promise<number>;
   receiveWebhook(body: string, authHeader: string | undefined): Promise<WebhookEvent>;
+  /** Send a data message from the server to everyone in a room (booth state). Clients trust only these for booths. */
+  sendData(roomName: string, topic: string, payload: unknown, to?: string[]): Promise<void>;
   /** Check a join token we issued: which room and who it admits, or null if it isn't valid. */
   verifyJoinToken(token: string): Promise<{ room: string; identity: string } | null>;
 }
@@ -96,6 +98,14 @@ export function createLiveKitService(config: Config): MediaService {
         return list.length;
       } catch {
         return 0;
+      }
+    },
+
+    async sendData(roomName, topic, payload, to) {
+      try {
+        await rooms.sendData(roomName, new TextEncoder().encode(JSON.stringify(payload)), DataPacket_Kind.RELIABLE, { topic, destinationIdentities: to });
+      } catch {
+        // Nobody in the room yet: late arrivals read the state from the API.
       }
     },
 

@@ -13,14 +13,14 @@ export interface VenueInfo {
   name: string;
   tier: VenueTier;
   delegates: { min: number; max: number };
-  /** Exhibitor booth slots in the venue. */
-  booths: number;
+  /** Exhibitor booth slots in the venue (ids and sizes, as in the web venue data). */
+  booths: Array<{ id: string; size: 'S' | 'M' | 'L' }>;
 }
 
 export const VENUES: VenueInfo[] = [
-  { id: 'atrium', name: 'The Atrium', tier: 'free', delegates: { min: 10, max: 200 }, booths: 0 },
-  { id: 'bunker', name: 'The Bunker', tier: 'standard', delegates: { min: 8, max: 30 }, booths: 0 },
-  { id: 'rooftop', name: 'The Rooftop', tier: 'standard', delegates: { min: 20, max: 80 }, booths: 4 },
+  { id: 'atrium', name: 'The Atrium', tier: 'free', delegates: { min: 10, max: 200 }, booths: [] },
+  { id: 'bunker', name: 'The Bunker', tier: 'standard', delegates: { min: 8, max: 30 }, booths: [] },
+  { id: 'rooftop', name: 'The Rooftop', tier: 'standard', delegates: { min: 20, max: 80 }, booths: (['p1', 'p2', 'p3', 'p4'] as const).map((id) => ({ id, size: 'S' as const })) },
 ];
 
 export const DEFAULT_VENUE = 'atrium';
@@ -39,3 +39,6 @@ export function venueAllowed(venue: VenueInfo, features: readonly string[]): boo
   const need = featureForTier(venue.tier);
   return need === null || features.includes(need);
 }
+
+/** How many models a booth of this size shows at once (one per plinth). */
+export const PLINTHS = { S: 1, M: 2, L: 3 } as const;

@@ -1,3 +1,4 @@
+import type { BoothState } from './booths';
 import {
   type LocalTrackPublication,
   type Participant,
@@ -121,9 +122,15 @@ export interface SessionEvents {
   onHushMuted?: () => void;
   /** Someone waved at us from the Wingmate kiosk. */
   onWave?: (fromId: string, name: string) => void;
+  /** The server changed a booth (only ever trusted from the server, never from a participant). */
+  onBooth?: (booth: BoothState) => void;
+  /** Someone dropped their card in the bowl of a booth we staff. */
+  onLead?: (slot: string, card: Card) => void;
 }
 
 const TOPIC = 'mingle';
+/** Booth state, sent by the server alone. */
+const BOOTH_TOPIC = 'mingle-booth';
 const ALLOWED_EMOJI = new Set(['🪪', '👋', '👏', '😂', '❤️', '💡', '🎉', '🔥', '😱']);
 
 interface AudioNodeSet {
@@ -221,6 +228,7 @@ export class WorldSession {
       this.events.onRosterChange?.();
     });
     on(RoomEvent.DataReceived, (payload: Uint8Array, participant?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+      if (topic === BOOTH_TOPIC && !participant) return this.receiveBooth(payload);
       if (topic !== TOPIC || !participant) return;
       this.receive(participant, payload);
     });
@@ -390,6 +398,20 @@ export class WorldSession {
   set levelVoices(on: boolean) {
     this.levelling = on;
     for (const a of this.audio.values()) applyLevelling(a.compressor, a.makeup, on && a.source === Track.Source.Microphone);
+  }
+
+  private receiveBooth(payload: Uint8Array) {
+    let msg: { t?: string; booth?: BoothState; slot?: string; card?: Card };
+    try {
+      msg = JSON.parse(new TextDecoder().decode(payload));
+    } catch {
+      return;
+    }
+    if (msg.t === 'booth' && msg.booth && typeof msg.booth.slot === 'string') this.events.onBooth?.({ ...msg.booth, staff: false });
+    else if (msg.t === 'lead' && msg.card && typeof msg.slot === 'string' && typeof msg.card.name === 'string') {
+      const c = msg.card;
+      this.events.onLead?.(msg.slot, { id: String(c.id), name: c.name, tag: String(c.tag ?? ''), contact: String(c.contact ?? ''), linkedin: c.linkedin || undefined, at: Date.now() });
+    }
   }
 
   /** Wingmate: tell one person we'd like to meet them. Nobody else sees it. */

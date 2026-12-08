@@ -28,6 +28,9 @@ export class FakeMedia implements MediaService {
   async endRoom(...args: unknown[]) {
     this.calls.push({ op: 'endRoom', args });
   }
+  async sendData(...args: unknown[]) {
+    this.calls.push({ op: 'sendData', args });
+  }
   async listParticipantCount() {
     return 0;
   }

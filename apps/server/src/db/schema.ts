@@ -372,3 +372,66 @@ export type User = typeof users.$inferSelect;
 export type Organization = typeof organizations.$inferSelect;
 export type Meeting = typeof meetings.$inferSelect;
 export type OrgRole = (typeof orgRole.enumValues)[number];
+
+/** What a booth TV shows. See docs/VENUES.md, "The booth TV". */
+export interface BoothTv {
+  mode: 'loop' | 'manual';
+  /** Hash of the deck (a PDF in booth_assets), or null for the idle card. */
+  deck: string | null;
+  deckName: string;
+  /** Loop: seconds per slide, 4 to 60. */
+  seconds: number;
+  /** Loop: when slide 0 was shown (ms since epoch); everyone derives the current slide from this. */
+  loopStart: number;
+  /** Manual: the slide on show. */
+  index: number;
+  /** Manual: when staff last changed slide (ms); after 10 minutes it falls back to Loop. */
+  changedAt: number;
+}
+
+export interface BoothModel {
+  hash: string;
+  name: string;
+  caption: string;
+  onShow: boolean;
+  triangles: number;
+}
+
+/**
+ * An exhibitor at an event: the company in one booth slot of the event's
+ * venue, the staff (by email) who may change it, and what the booth shows.
+ */
+export const exhibitors = pgTable(
+  'exhibitors',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    /** A booth slot id from the venue (VenueDef.booths). */
+    slot: text('slot').notNull(),
+    name: text('name').notNull(),
+    color: text('color').notNull().default('#5b6170'),
+    tagline: text('tagline').notNull().default(''),
+    link: text('link').notNull().default(''),
+    staffEmails: text('staff_emails').array().notNull().default(sql`'{}'::text[]`),
+    tv: jsonb('tv').$type<BoothTv>().notNull(),
+    models: jsonb('models').$type<BoothModel[]>().notNull().default(sql`'[]'::jsonb`),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('exhibitors_meeting_slot_unique').on(t.meetingId, t.slot)],
+);
+
+/**
+ * Booth files (checked 3D models and slide decks), content addressed by
+ * SHA-256 and kept in Postgres like event covers, so backups include them
+ * and a self-hosted server needs no file store.
+ */
+export const boothAssets = pgTable('booth_assets', {
+  hash: text('hash').primaryKey(),
+  kind: text('kind').notNull(),
+  mime: text('mime').notNull(),
+  size: integer('size').notNull(),
+  data: bytea('data').notNull(),
+  createdAt: createdAt(),
+});

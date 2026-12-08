@@ -19,9 +19,9 @@ describe('venue catalogue', () => {
   it('matches the venues the web app can build', async () => {
     // The web app's venue data, loaded at run time so the server's type check stays inside its own package.
     const webPath = new URL('../../web/src/world/venues/index.ts', import.meta.url).href;
-    const { VENUES: WEB_VENUES } = (await import(webPath)) as { VENUES: Array<{ id: string; name: string; tier: string; delegates: unknown; booths?: unknown[] }> };
+    const { VENUES: WEB_VENUES } = (await import(webPath)) as { VENUES: Array<{ id: string; name: string; tier: string; delegates: unknown; booths?: Array<{ id: string; size: string }> }> };
     expect(VENUES.map((v) => ({ id: v.id, name: v.name, tier: v.tier, delegates: v.delegates, booths: v.booths }))).toEqual(
-      WEB_VENUES.map((v) => ({ id: v.id, name: v.name, tier: v.tier, delegates: v.delegates, booths: v.booths?.length ?? 0 })),
+      WEB_VENUES.map((v) => ({ id: v.id, name: v.name, tier: v.tier, delegates: v.delegates, booths: (v.booths ?? []).map((b) => ({ id: b.id, size: b.size })) })),
     );
   });
 });
