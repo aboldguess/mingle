@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { blocked, groundAt, STAGE, zoneAt, type Box } from '../src/world/venue';
+import { blocked, groundAt, type Box } from '../src/world/venue';
+import { ATRIUM } from '../src/world/venues/atrium';
+import { venueZones } from '../src/world/venues/zones';
+
+const { zoneAt, stage: STAGE } = venueZones(ATRIUM);
 
 const wall: Box = { minX: 5, maxX: 6, minZ: -10, maxZ: 10, top: 100 };
 const step: Box = { minX: -2, maxX: 2, minZ: 0, maxZ: 1, top: 0.5 };

@@ -28,10 +28,11 @@
 .small-chip { font-size: 0.7rem; padding: 1px 8px; font-weight: 500; color: var(--hud-muted); }
 .chip-btn { cursor: pointer; font-family: inherit; }
 .chip-btn:hover { border-color: var(--hud-accent); }
-.chip-lobby { box-shadow: inset 3px 0 0 #d9a050; }
-.chip-auditorium { box-shadow: inset 3px 0 0 #7d5ba6; }
+.chip-networking { box-shadow: inset 3px 0 0 #d9a050; }
+.chip-expo { box-shadow: inset 3px 0 0 #ff6fa3; }
+.chip-hall { box-shadow: inset 3px 0 0 #7d5ba6; }
 .chip-stage { box-shadow: inset 3px 0 0 #c8505f; }
-.chip-podA, .chip-podB { box-shadow: inset 3px 0 0 #3a9ead; }
+.chip-breakout { box-shadow: inset 3px 0 0 #3a9ead; }
 .chip-warn { background: var(--hud-bad); border-color: var(--hud-bad); }
 
 .hud-top-right { top: 12px; right: 12px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }

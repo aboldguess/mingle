@@ -1,8 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { cleanLook } from '../src/world/avatar';
 import { findMatches, keywords } from '../src/world/match';
-import { zoneAt } from '../src/world/venue';
+import { ATRIUM } from '../src/world/venues/atrium';
+import { venueZones } from '../src/world/venues/zones';
 import { cleanStroke } from '../src/world/whiteboard';
+
+const { zoneAt } = venueZones(ATRIUM);
+const boards = { podA: 1, podB: 1 };
 
 describe('matchmaking', () => {
   it('ignores filler words and light plurals', () => {
@@ -38,9 +42,9 @@ describe('untrusted network data', () => {
   });
 
   it('rejects bad whiteboard strokes', () => {
-    expect(cleanStroke({ b: 'podA', c: 'red;', w: 99, p: [1, 2, 3, 4] })).toEqual({ b: 'podA', c: '#1d2027', w: 40, p: [1, 2, 3, 4] });
-    expect(cleanStroke({ b: 'lobby' as never, c: '#000000', w: 5, p: [1, 2] })).toBeNull();
-    expect(cleanStroke({ b: 'podB', c: '#000000', w: 5, p: [1, 5000] })).toBeNull();
+    expect(cleanStroke({ b: 'podA', c: 'red;', w: 99, p: [1, 2, 3, 4] }, boards)).toEqual({ b: 'podA', c: '#1d2027', w: 40, p: [1, 2, 3, 4] });
+    expect(cleanStroke({ b: 'lobby' as never, c: '#000000', w: 5, p: [1, 2] }, boards)).toBeNull();
+    expect(cleanStroke({ b: 'podB', c: '#000000', w: 5, p: [1, 5000] }, boards)).toBeNull();
   });
 });
 

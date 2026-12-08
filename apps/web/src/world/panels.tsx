@@ -3,7 +3,7 @@ import { api } from '../api';
 import { connectOnLinkedIn, linkedInLabel, linkedInNote, linkedInSent, markLinkedInSent } from '../linkedin';
 import type { Match } from './match';
 import type { Card } from './session';
-import type { Branding, PodId } from './venue';
+import type { BoardId, Branding } from './venue';
 import { BOARD_H, BOARD_W } from './venue';
 import { PEN_COLORS, paintStroke, type Stroke } from './whiteboard';
 
@@ -437,7 +437,7 @@ export function CardsPanel({ cards, eventTitle, onClose }: { cards: Card[]; even
 
 /** Full-size editor for a pod whiteboard. Strokes are shared with everyone in the venue. */
 export function BoardEditor(props: {
-  board: PodId;
+  board: BoardId;
   label: string;
   /** Bumps whenever the board changes, so we repaint. */
   rev: number;

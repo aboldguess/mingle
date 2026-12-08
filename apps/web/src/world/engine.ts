@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Avatar } from './avatar';
-import { AUDITORIUM, blocked, type Box, buildVenue, groundAt, LOBBY, PODS, STAGE, STAGE_APRON, type Venue, type Zone } from './venue';
+import { blocked, type Box, buildVenue, getVenueDef, groundAt, type Venue, type Zone } from './venue';
 
 /** What every client broadcasts about itself several times a second. */
 export interface PlayerState {
@@ -79,7 +79,7 @@ export class World {
   private particleVel = new Float32Array(PARTICLES * 3);
   private particleLife = new Float32Array(PARTICLES);
   private particleCursor = 0;
-  private zone: Zone = 'lobby';
+  private zone: Zone;
   private lastSent = { t: 0, s: null as PlayerState | null };
   private clock = new THREE.Clock();
   private frame = 0;
@@ -118,7 +118,7 @@ export class World {
 
   constructor(
     private container: HTMLElement,
-    opts: { mode: WorldMode; localId: string; name: string; color: string },
+    opts: { mode: WorldMode; localId: string; name: string; color: string; venue?: string },
   ) {
     this.mode = opts.mode;
     this.localId = opts.localId;
@@ -130,9 +130,11 @@ export class World {
     this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);
 
-    this.scene.background = skyGradient();
-    this.scene.fog = new THREE.Fog('#3a4150', 45, 110);
-    this.venue = buildVenue();
+    this.venue = buildVenue(getVenueDef(opts.venue));
+    const sky = this.venue.sky;
+    this.scene.background = skyGradient(sky.top, sky.mid, sky.bottom);
+    this.scene.fog = new THREE.Fog(sky.fog, sky.fogNear ?? 45, sky.fogFar ?? 110);
+    this.zone = this.venue.def.defaultZone;
     this.scene.add(this.venue.group);
     this.solid = this.venue.boxes;
 
@@ -409,7 +411,7 @@ export class World {
     const now = performance.now();
     if (now - this.lastShot < 250) return;
     // Confetti is a lobby thing: talks and private pods stay distraction free.
-    if (this.zone !== 'lobby') {
+    if (this.venue.kindOf(this.zone) !== 'networking') {
       this.lastShot = now;
       this.events.onBlockedFire?.();
       return;
@@ -488,6 +490,7 @@ export class World {
     this.updateParticles(dt);
     const mascot = this.venue.group.getObjectByName('mascot');
     if (mascot) mascot.rotation.y += dt * 0.3;
+    this.venue.tick(dt);
     if (this.screenTex instanceof THREE.CanvasTexture && this.frame % 4 === 0) this.screenTex.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
@@ -549,7 +552,8 @@ export class World {
       this.onGround = false;
     }
     // Safety net if anything ever pushes us out of the building.
-    if (this.pos.x < LOBBY.minX - 1 || this.pos.x > LOBBY.maxX + 1 || this.pos.z > LOBBY.maxZ + 1 || this.pos.z < AUDITORIUM.minZ - 1) {
+    const plan = this.venue.plan;
+    if (this.pos.x < plan.minX - 1 || this.pos.x > plan.maxX + 1 || this.pos.z > plan.maxZ + 1 || this.pos.z < plan.minZ - 1) {
       const s = this.venue.spawnPoint();
       this.pos.set(s.x, 0, s.z);
     }
@@ -617,12 +621,13 @@ export class World {
     const barred = restricted && !allowed;
     if (barred === this.stageBarred) return;
     this.stageBarred = barred;
-    this.solid = barred ? [...this.venue.boxes, { ...STAGE_APRON, top: 100 }] : this.venue.boxes;
+    const apron = this.venue.stage.apron;
+    this.solid = barred ? [...this.venue.boxes, { ...apron, top: 100 }] : this.venue.boxes;
     if (barred && this.inApron(this.pos.x, this.pos.z)) {
       // Step back behind the rope.
       for (let i = 0; i < 20; i++) {
-        const x = THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * i * 0.6, -14, 14);
-        if (this.teleport(x, STAGE_APRON.maxZ + 1.2 + Math.random() * 0.5 + i * 0.1, Math.PI)) break;
+        const x = THREE.MathUtils.clamp(this.pos.x + (Math.random() - 0.5) * i * 0.6, apron.minX + 1, apron.maxX - 1);
+        if (this.teleport(x, apron.maxZ + 1.2 + Math.random() * 0.5 + i * 0.1, Math.PI)) break;
       }
     }
   }
@@ -632,7 +637,8 @@ export class World {
   }
 
   private inApron(x: number, z: number) {
-    return x > STAGE_APRON.minX - RADIUS && x < STAGE_APRON.maxX + RADIUS && z > STAGE_APRON.minZ - RADIUS && z < STAGE_APRON.maxZ + RADIUS;
+    const a = this.venue.stage.apron;
+    return x > a.minX - RADIUS && x < a.maxX + RADIUS && z > a.minZ - RADIUS && z < a.maxZ + RADIUS;
   }
 
   /** Teleport to stand just in front of someone, facing them. */
@@ -808,14 +814,16 @@ export class World {
     const pz = (z: number) => oz + (z - plan.minZ) * s;
     const rect = (r: { minX: number; maxX: number; minZ: number; maxZ: number }) => ctx.fillRect(px(r.minX), pz(r.minZ), (r.maxX - r.minX) * s, (r.maxZ - r.minZ) * s);
     ctx.clearRect(0, 0, w, h);
-    ctx.fillStyle = 'rgba(228, 220, 205, 0.35)';
-    rect(LOBBY);
-    ctx.fillStyle = 'rgba(70, 76, 90, 0.6)';
-    rect(AUDITORIUM);
+    const fills = { networking: 'rgba(228, 220, 205, 0.35)', expo: 'rgba(214, 196, 160, 0.4)', hall: 'rgba(70, 76, 90, 0.6)', breakout: 'rgba(160, 200, 214, 0.45)' } as const;
+    // Biggest first, so rooms inside rooms (pods in a lobby) draw on top.
+    for (const r of [...this.venue.rooms].sort((a, b) => (b.rect.maxX - b.rect.minX) * (b.rect.maxZ - b.rect.minZ) - (a.rect.maxX - a.rect.minX) * (a.rect.maxZ - a.rect.minZ))) {
+      ctx.fillStyle = fills[r.kind];
+      rect(r.rect);
+    }
     ctx.fillStyle = 'rgba(232, 220, 192, 0.55)';
-    rect(STAGE);
-    ctx.fillStyle = 'rgba(160, 200, 214, 0.45)';
-    for (const pod of Object.values(PODS)) rect(pod);
+    rect(this.venue.stage.rect);
+    ctx.fillStyle = 'rgba(255, 111, 163, 0.5)';
+    for (const b of this.venue.booths) rect(b.rect);
     ctx.fillStyle = 'rgba(255,255,255,0.35)';
     for (const b of this.venue.boxes) {
       if (b.top < 0.9 || b.top > 50) continue;
@@ -850,15 +858,15 @@ function round(n: number) {
   return Math.round(n * 100) / 100;
 }
 
-function skyGradient(): THREE.Texture {
+function skyGradient(top: string, mid: string, bottom: string): THREE.Texture {
   const c = document.createElement('canvas');
   c.width = 2;
   c.height = 256;
   const ctx = c.getContext('2d')!;
   const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#1d2230');
-  g.addColorStop(0.6, '#3d4659');
-  g.addColorStop(1, '#8f97a6');
+  g.addColorStop(0, top);
+  g.addColorStop(0.6, mid);
+  g.addColorStop(1, bottom);
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, 2, 256);
   const tex = new THREE.CanvasTexture(c);

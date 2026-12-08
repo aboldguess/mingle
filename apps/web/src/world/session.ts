@@ -13,7 +13,7 @@ import {
 import * as THREE from 'three';
 import { type AvatarLook, cleanLook, colorFor, DEFAULT_LOOK, type Gesture, GESTURES } from './avatar';
 import type { PlayerState, World } from './engine';
-import { type Branding, isPod, type PodId } from './venue';
+import { type BoardId, type Branding } from './venue';
 import type { Stroke } from './whiteboard';
 import { maskText } from './filter';
 import { normaliseLinkedIn } from '../linkedin';
@@ -44,7 +44,7 @@ type Msg =
   | { t: 'brand'; name: string; sponsor: string; color: string }
   /** Whiteboard stroke, or a wipe. */
   | { t: 'wb'; s: Stroke }
-  | { t: 'wbx'; b: PodId }
+  | { t: 'wbx'; b: BoardId }
   /** Hand me your business card: sent to one person only, with our LinkedIn if we added one. */
   | { t: 'k'; to: string; li?: string }
   /** Raised hand. */
@@ -109,7 +109,7 @@ export interface SessionEvents {
   onGroups?: (table: number | null, byName: string) => void;
   onBranding?: (b: Branding) => void;
   onStroke?: (s: Stroke) => void;
-  onBoardClear?: (b: PodId) => void;
+  onBoardClear?: (b: BoardId) => void;
   /** Stage restriction, presenters or the audience hush changed. */
   onStageChange?: () => void;
   /** We were muted because the host hushed the audience. */
@@ -316,7 +316,7 @@ export class WorldSession {
     this.events.onStageChange?.();
     if (!on) return [];
     return [...this.room.remoteParticipants.values()]
-      .filter((p) => this.world.zoneOf(p.identity) === 'auditorium' && p.identity !== this.micHolder && !this.isHost(p))
+      .filter((p) => this.world.venue.kindOf(this.world.zoneOf(p.identity)) === 'hall' && p.identity !== this.micHolder && !this.isHost(p))
       .map((p) => p.identity);
   }
 
@@ -365,7 +365,7 @@ export class WorldSession {
     this.send({ t: 'wb', s: st }, true);
   }
 
-  clearBoard(b: PodId) {
+  clearBoard(b: BoardId) {
     this.myStrokes = this.myStrokes.filter((st) => st.b !== b);
     this.send({ t: 'wbx', b }, true);
   }
@@ -570,10 +570,10 @@ export class WorldSession {
         this.events.onBranding?.(this.branding);
         break;
       case 'wb':
-        if (msg.s && (msg.s.b === 'podA' || msg.s.b === 'podB') && Array.isArray(msg.s.p)) this.events.onStroke?.(msg.s);
+        if (msg.s && typeof msg.s.b === 'string' && Object.hasOwn(this.world.venue.boards, msg.s.b) && Array.isArray(msg.s.p)) this.events.onStroke?.(msg.s);
         break;
       case 'wbx':
-        if (msg.b === 'podA' || msg.b === 'podB') this.events.onBoardClear?.(msg.b);
+        if (typeof msg.b === 'string' && Object.hasOwn(this.world.venue.boards, msg.b)) this.events.onBoardClear?.(msg.b);
         break;
       case 'k': {
         if (msg.to !== this.room.localParticipant.identity) return;
@@ -735,12 +735,15 @@ export class WorldSession {
   private mix() {
     const me = this.world.localState;
     const myZone = this.world.localZone;
+    const kind = (z: string | null) => this.world.venue.kindOf(z);
+    const sealed = (z: string | null) => kind(z) === 'breakout';
+    const myKind = kind(myZone);
     const rightX = Math.cos(me.yaw);
     const rightZ = -Math.sin(me.yaw);
     const presenterOnStage = [...this.room.remoteParticipants.keys()].some((id) => this.world.zoneOf(id) === 'stage' && this.canPresent(id));
     const local = this.room.localParticipant;
     // A hushed audience keeps its mics off while in the auditorium.
-    if (this.hushed && myZone === 'auditorium' && local.isMicrophoneEnabled && this.micHolder !== local.identity && !this.isHost(local)) {
+    if (this.hushed && myKind === 'hall' && local.isMicrophoneEnabled && this.micHolder !== local.identity && !this.isHost(local)) {
       void local.setMicrophoneEnabled(false).catch(() => {});
       if (performance.now() - this.lastHushMute > 4000) {
         this.lastHushMute = performance.now();
@@ -758,22 +761,25 @@ export class WorldSession {
         const dz = pos.z - me.z;
         const d = Math.hypot(dx, dz);
         pan = d > 0.5 ? THREE.MathUtils.clamp((dx * rightX + dz * rightZ) / d, -1, 1) * 0.75 : 0;
-        const inHall = myZone === 'auditorium' || myZone === 'stage' || this.frontRow;
+        const inHall = myKind === 'hall' || myKind === 'stage' || this.frontRow;
+        const theirKind = kind(theirZone);
         const amplified = (theirZone === 'stage' && this.canPresent(a.identity)) || a.identity === this.micHolder;
-        if ((isPod(myZone) || isPod(theirZone)) && myZone !== theirZone) {
+        if ((sealed(myZone) || sealed(theirZone)) && myZone !== theirZone) {
           // Soundproof pods: nobody in or out hears across the glass.
           volume = 0;
         } else if ((amplified && inHall) || a.source === Track.Source.ScreenShareAudio) {
           // The stage mic and shared-screen audio fill the auditorium.
-          volume = inHall ? 1 : isPod(myZone) ? 0 : 0.25;
+          volume = inHall ? 1 : sealed(myZone) ? 0 : 0.25;
           pan *= 0.3;
         } else {
           volume = d < 2.5 ? 1 : Math.max(0, 1 - (d - 2.5) / 14) ** 2;
-          if ((myZone === 'lobby') !== (theirZone === 'lobby') && !isPod(myZone)) volume *= 0.3;
+          // Quieter through the doorway between the hall and everywhere else.
+          const hallish = (k: string | null) => k === 'hall' || k === 'stage';
+          if (hallish(myKind) !== hallish(theirKind) && !sealed(myZone)) volume *= 0.3;
           // Hush the audience while someone presents, or entirely when the host says so.
-          if (presenterOnStage && inHall && theirZone === 'auditorium') volume *= 0.5;
+          if (presenterOnStage && inHall && theirKind === 'hall') volume *= 0.5;
           const speaker = this.room.remoteParticipants.get(a.identity);
-          if (this.hushed && theirZone === 'auditorium' && a.source === Track.Source.Microphone && !(speaker && this.isHost(speaker))) volume = 0;
+          if (this.hushed && theirKind === 'hall' && a.source === Track.Source.Microphone && !(speaker && this.isHost(speaker))) volume = 0;
         }
       }
       if (this.blocked.has(a.identity)) volume = 0;

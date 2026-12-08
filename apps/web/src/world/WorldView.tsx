@@ -11,7 +11,7 @@ import { connectOnLinkedIn, linkedInNote, normaliseLinkedIn } from '../linkedin'
 import { BoardEditor, CardsPanel, PeoplePanel, type PersonRow } from './panels';
 import { type Card, type ChatLine, WorldSession } from './session';
 import { convertDeck, DECK_ACCEPT, isPowerPoint, SlideDeck } from './slides';
-import { type Branding, isPod, type PodId, PODS, type Zone } from './venue';
+import { type BoardId, type Branding, getVenueDef, type Zone } from './venue';
 import { type Stroke, Whiteboards } from './whiteboard';
 import { getSite, reportClientError } from '../site';
 import { checkSupport } from './support';
@@ -49,6 +49,8 @@ export interface WorldViewProps {
   stageRestricted?: boolean;
   /** Live mode: our join token, which proves to the server we were admitted (slide uploads). */
   joinToken?: string;
+  /** Which venue the event is in (a VenueDef id); The Atrium when left out. */
+  venue?: string;
   /** Solo demo: start with the camera on (chosen before joining). */
   soloCamera?: { deviceId: string };
   planLimitEndsAt?: string | null;
@@ -59,7 +61,6 @@ export interface WorldViewProps {
 }
 
 const EMOTES = ['👋', '👏', '😂', '❤️', '💡', '🎉'];
-const ZONE_LABEL: Record<Zone, string> = { lobby: 'Networking lobby', auditorium: 'Auditorium', stage: 'On stage', podA: `${PODS.podA.label} · private`, podB: `${PODS.podB.label} · private` };
 
 /** First-run tips, shown one at a time until each is done. */
 const TIPS = [
@@ -158,7 +159,10 @@ function Venue(props: WorldViewProps) {
   const [mapOpen, setMapOpen] = useState(false);
   const [emotesOpen, setEmotesOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(true);
-  const [zone, setZone] = useState<Zone>('lobby');
+  const venueDef = getVenueDef(props.venue);
+  const [zone, setZone] = useState<Zone>(venueDef.defaultZone);
+  const zoneLabel = (z: Zone) => worldRef.current?.venue.labelOf(z) ?? z;
+  const zoneKind = (z: Zone | null | undefined) => worldRef.current?.venue.kindOf(z) ?? null;
   const [chat, setChat] = useState<ChatLine[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [chatText, setChatText] = useState('');
@@ -180,7 +184,7 @@ function Venue(props: WorldViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [levelOn, setLevelOn] = useState(true);
-  const [board, setBoard] = useState<PodId | null>(null);
+  const [board, setBoard] = useState<BoardId | null>(null);
   const [boardRev, setBoardRev] = useState(0);
   const [groups, setGroups] = useState<{ count: number; mine: number | null } | null>(null);
   const [branding, setBrandingState] = useState<Branding | null>(null);
@@ -234,8 +238,13 @@ function Venue(props: WorldViewProps) {
   const goToAuditorium = useCallback(() => {
     const w = worldRef.current;
     if (!w) return;
-    for (let i = 0; i < 10; i++) {
-      if (w.teleport((Math.random() - 0.5) * 3, -6 - Math.random() * 10, 0)) break;
+    // Somewhere in the hall, a little back from the stage, facing it.
+    const hall = w.venue.rooms.find((r) => r.id === w.venue.stage.hall)!.rect;
+    const a = w.venue.stage.apron;
+    const cx = (a.minX + a.maxX) / 2;
+    for (let i = 0; i < 20; i++) {
+      const z = Math.min(hall.maxZ - 1, a.maxZ + 3 + Math.random() * Math.max(1, hall.maxZ - a.maxZ - 5));
+      if (w.teleport(cx + (Math.random() - 0.5) * 3, z, 0)) break;
     }
   }, []);
 
@@ -247,6 +256,7 @@ function Venue(props: WorldViewProps) {
       localId: room?.localParticipant.identity ?? 'me',
       name: props.name,
       color: props.color,
+      venue: props.venue,
     });
     world.renderer.domElement.addEventListener('webglcontextlost', () => reportClientError('webgl', new Error('WebGL context lost')));
     worldRef.current = world;
@@ -264,11 +274,12 @@ function Venue(props: WorldViewProps) {
     world.events.onZoneChange = (z) => {
       setZone(z);
       if (z === 'stage') toast(mode === 'live' ? 'You’re on stage: your camera is on the big screen and your mic fills the hall. Put up slides (L) or share your screen (P).' : 'You’re on stage. Put up slides (L), or turn your camera on to appear on the big screen.');
-      if (z === 'podA' || z === 'podB') {
-        toast('Private pod: only people inside can hear you, and you can’t hear the lobby.');
+      const kind = world.venue.kindOf(z);
+      if (kind === 'breakout') {
+        toast(`${world.venue.labelOf(z).replace(' · private', '')} is a private room: only people inside can hear you, and you can’t hear outside.`);
         doneTip('pods');
       }
-      if (z === 'auditorium') doneTip('front');
+      if (kind === 'hall') doneTip('front');
     };
     world.events.onBlockedFire = () => {
       if (performance.now() - lastBlockedToast.current < 6000) return;
@@ -791,7 +802,7 @@ function Venue(props: WorldViewProps) {
 
   const openBoard = () => {
     const z = worldRef.current?.localZone;
-    if (!isPod(z)) return toast('Whiteboards are in the glass pods at the back of the lobby.');
+    if (!z || zoneKind(z) !== 'breakout') return toast(venueDef.id === 'atrium' ? 'Whiteboards are in the glass pods at the back of the lobby.' : 'Whiteboards are in the breakout rooms.');
     worldRef.current?.unlock();
     setBoard(z);
     setMenuOpen(false);
@@ -802,7 +813,7 @@ function Venue(props: WorldViewProps) {
     sessionRef.current?.stroke(st);
   };
 
-  const wipeBoard = (b: PodId) => {
+  const wipeBoard = (b: BoardId) => {
     boardsRef.current?.clear(b);
     sessionRef.current?.clearBoard(b);
   };
@@ -981,7 +992,7 @@ function Venue(props: WorldViewProps) {
   const session = sessionRef.current;
   const whereOf = (id: string) => {
     const z = world?.zoneOf(id);
-    return z ? ZONE_LABEL[z] : undefined;
+    return z ? world?.venue.labelOf(z) : undefined;
   };
   const people: PersonRow[] =
     mode === 'live' && room && session
@@ -996,7 +1007,7 @@ function Venue(props: WorldViewProps) {
             hand: session.handUp,
             mic: session.micHolder === room.localParticipant.identity,
             muted: !room.localParticipant.isMicrophoneEnabled,
-            where: ZONE_LABEL[zone],
+            where: zoneLabel(zone),
             presenter: session.stageLocked && session.canPresent(room.localParticipant.identity),
             role: session.roleOf(room.localParticipant.identity),
           },
@@ -1016,7 +1027,7 @@ function Venue(props: WorldViewProps) {
           })),
         ]
       : [
-          { id: 'me', name: props.name, color: props.color, you: true, tag: props.profile?.tag, goal: props.profile?.goal, hand: soloHand, mic: soloMic === 'me', where: ZONE_LABEL[zone] },
+          { id: 'me', name: props.name, color: props.color, you: true, tag: props.profile?.tag, goal: props.profile?.goal, hand: soloHand, mic: soloMic === 'me', where: zoneLabel(zone) },
           ...(botsRef.current?.roster ?? []).map((b) => ({ ...b, bot: true, hand: botsRef.current?.handsUp.includes(b.id), mic: soloMic === b.id, where: whereOf(b.id), presenter: soloStage.locked && soloStage.presenters.includes(b.id) })),
         ];
   const handsUp = people.filter((p) => p.hand).length;
@@ -1044,13 +1055,13 @@ function Venue(props: WorldViewProps) {
           <strong>{props.title}</strong>
         </div>
         <div className="row hud-chips">
-          <span className={`chip chip-${zone}`}>{ZONE_LABEL[zone]}</span>
+          <span className={`chip chip-${zone === 'stage' ? 'stage' : zoneKind(zone) ?? 'networking'}`}>{zoneLabel(zone)}</span>
           {mode === 'solo' && !touch && <span className="chip">Solo demo</span>}
           {secondsLeft !== null && <span className={`chip ${secondsLeft < 300 ? 'chip-warn' : ''}`}>{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')} left</span>}
           {props.code && <button className="chip chip-btn" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
           {micHolderName && <span className="chip">🎤 {micHolderName} has the mic</span>}
           {hushed && <span className="chip">🤫 Audience hushed</span>}
-          {stageLocked && (zone === 'auditorium' || zone === 'stage') && <span className="chip">{barred ? '🎗️ Stage: presenters only' : '🎗️ Stage roped off · you’re a presenter'}</span>}
+          {stageLocked && (zoneKind(zone) === 'hall' || zone === 'stage') && <span className="chip">{barred ? '🎗️ Stage: presenters only' : '🎗️ Stage roped off · you’re a presenter'}</span>}
           {isHost && handsUp > 0 && <button className="chip chip-btn" onClick={() => togglePanel('people')}>✋ {handsUp} hand{handsUp > 1 ? 's' : ''} up</button>}
         </div>
       </div>
@@ -1183,7 +1194,7 @@ function Venue(props: WorldViewProps) {
             ))
           )}
           <span className="hud-sep" />
-          {isPod(zone) && <button className={`hud-btn ${board ? 'on' : ''}`} onClick={openBoard} title="Pod whiteboard (B)">🖊️<span>Whiteboard</span></button>}
+          {zoneKind(zone) === 'breakout' && <button className={`hud-btn ${board ? 'on' : ''}`} onClick={openBoard} title="Pod whiteboard (B)">🖊️<span>Whiteboard</span></button>}
           <div className="hud-more">
             <button className={`hud-btn ${menuOpen ? 'on' : ''}`} onClick={() => { setMenuOpen((m) => !m); setEmotesOpen(false); worldRef.current?.unlock(); }} title="Captions, voice levelling, body language">⋯<span>More</span></button>
             {menuOpen && (
@@ -1306,7 +1317,7 @@ function Venue(props: WorldViewProps) {
       {board && boardsRef.current && (
         <BoardEditor
           board={board}
-          label={PODS[board].label}
+          label={worldRef.current?.venue.boards[board]?.label ?? board}
           rev={boardRev}
           paintInto={(c) => boardsRef.current?.paintInto(board, c)}
           onStroke={drawStroke}

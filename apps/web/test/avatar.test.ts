@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { cropFor, HEAD_FREE, HEAD_MAX, stepBodyYaw, type TurnState, wrapAngle } from '../src/world/avatar';
-import { PODIUM, PRESENTER_SPOT, STAGE, STAGE_APRON, zoneAt } from '../src/world/venue';
+import { ATRIUM } from '../src/world/venues/atrium';
+import { venueZones } from '../src/world/venues/zones';
+
+const atrium = venueZones(ATRIUM);
+const PODIUM = atrium.hall.stage!.podium;
+const PRESENTER_SPOT = atrium.stage.presenterSpot;
+const STAGE = { ...atrium.stage.rect, top: atrium.stage.top };
+const STAGE_APRON = atrium.stage.apron;
+const zoneAt = atrium.zoneAt;
 
 const run = (body: number, look: number, seconds: number, speed = 0, s: TurnState = { held: 0, catching: false }) => {
   for (let t = 0; t < seconds; t += 1 / 60) body = stepBodyYaw(body, look, speed, 1 / 60, s);

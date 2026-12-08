@@ -1,4 +1,4 @@
-import { BOARD_H, BOARD_W, clearBoard, PODS, type PodId, type Venue } from './venue';
+import { BOARD_H, BOARD_W, type BoardId, clearBoard, type Venue } from './venue';
 
 /**
  * One pen stroke on a pod whiteboard. Points are flattened x,y pairs in
@@ -6,7 +6,7 @@ import { BOARD_H, BOARD_W, clearBoard, PODS, type PodId, type Venue } from './ve
  * resolution-independent.
  */
 export interface Stroke {
-  b: PodId;
+  b: BoardId;
   c: string;
   w: number;
   p: number[];
@@ -17,34 +17,35 @@ const MAX_STROKES = 600;
 
 /** Keeps every board's strokes and paints them onto the venue's board textures. */
 export class Whiteboards {
-  private strokes: Record<PodId, Stroke[]> = { podA: [], podB: [] };
+  private strokes: Record<BoardId, Stroke[]> = {};
   /** Called after any change, e.g. to repaint an open full-size editor. */
-  onChange?: (b: PodId) => void;
+  onChange?: (b: BoardId) => void;
 
   constructor(private venue: Venue) {}
 
   add(s: Stroke) {
-    const clean = cleanStroke(s);
+    const clean = cleanStroke(s, this.venue.boards);
     if (!clean) return;
-    const list = this.strokes[clean.b];
+    const list = (this.strokes[clean.b] ??= []);
     list.push(clean);
     if (list.length > MAX_STROKES) list.shift();
-    paintStroke(this.venue.boards[clean.b].canvas.getContext('2d')!, clean, BOARD_W, BOARD_H);
-    this.venue.boards[clean.b].texture.needsUpdate = true;
+    const board = this.venue.boards[clean.b]!;
+    paintStroke(board.canvas.getContext('2d')!, clean, BOARD_W, BOARD_H);
+    board.texture.needsUpdate = true;
     this.onChange?.(clean.b);
   }
 
-  clear(b: PodId) {
+  clear(b: BoardId) {
     this.strokes[b] = [];
-    clearBoard(this.venue.boards[b].canvas, PODS[b].label);
-    this.venue.boards[b].texture.needsUpdate = true;
+    clearBoard(this.venue.boards[b]!.canvas, this.venue.boards[b]!.label);
+    this.venue.boards[b]!.texture.needsUpdate = true;
     this.onChange?.(b);
   }
 
   /** Repaint a board onto another canvas (the full-size editor). */
-  paintInto(b: PodId, canvas: HTMLCanvasElement) {
+  paintInto(b: BoardId, canvas: HTMLCanvasElement) {
     const ctx = canvas.getContext('2d')!;
-    ctx.drawImage(this.venue.boards[b].canvas, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(this.venue.boards[b]!.canvas, 0, 0, canvas.width, canvas.height);
   }
 }
 
@@ -62,8 +63,8 @@ export function paintStroke(ctx: CanvasRenderingContext2D, s: Stroke, w: number,
 }
 
 /** Validate a stroke from the network. */
-export function cleanStroke(s: Stroke): Stroke | null {
-  if (!s || (s.b !== 'podA' && s.b !== 'podB') || !Array.isArray(s.p) || s.p.length < 2 || s.p.length > 2000) return null;
+export function cleanStroke(s: Stroke, boards: Record<string, unknown>): Stroke | null {
+  if (!s || typeof s.b !== 'string' || !Object.hasOwn(boards, s.b) || !Array.isArray(s.p) || s.p.length < 2 || s.p.length > 2000) return null;
   const p = s.p.map(Number);
   if (!p.every((n) => Number.isFinite(n) && n >= 0 && n <= 1000)) return null;
   const c = /^#[0-9a-f]{6}$/i.test(s.c) ? s.c : '#1d2027';

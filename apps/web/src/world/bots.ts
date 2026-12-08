@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { AVATAR_COLORS, type AvatarLook, CASINGS, DEFAULT_CAM, GESTURES, PROPS } from './avatar';
 import type { World } from './engine';
-import { blocked, PRESENTER_SPOT, STAGE } from './venue';
+import { blocked } from './venue';
 
 /**
  * Pretend attendees for the solo demo and the landing page, so the venue
@@ -85,16 +85,24 @@ export class BotCrowd {
       return bot;
     };
     for (let i = 0; i < opts.lobby; i++) {
-      const wp = world.venue.waypoints[Math.floor(Math.random() * 12)]!;
+      const wp = world.venue.waypoints[Math.floor(Math.random() * Math.min(12, world.venue.waypoints.length))]!;
       add(new THREE.Vector3(wp.x + Math.random(), 0, wp.y + Math.random()), Math.random() * Math.PI * 2, false);
     }
+    const hall = world.venue.def.rooms.find((r) => r.id === world.venue.stage.hall);
+    const seats = hall?.stage?.seats;
     for (let i = 0; i < opts.audience; i++) {
-      const row = Math.floor(Math.random() * 5);
-      const side = i % 2 ? 1 : -1;
-      add(new THREE.Vector3(side * (4 + Math.random() * 9), 0.5, -20 + row * 2.3 + 0.3), 0, true);
+      if (seats) {
+        const row = Math.floor(Math.random() * Math.min(5, seats.rows));
+        const [minX, maxX] = seats.blocks[i % seats.blocks.length]!;
+        add(new THREE.Vector3(minX + 0.5 + Math.random() * (maxX - minX - 1), 0.5, seats.z0 + row * seats.dz + 0.3), 0, true);
+      } else if (hall) {
+        // Standing room: a loose crowd in front of the stage.
+        const a = world.venue.stage.apron;
+        add(new THREE.Vector3(a.minX + 1 + Math.random() * (a.maxX - a.minX - 2), 0, a.maxZ + 1 + Math.random() * 4), 0, true);
+      }
     }
     if (opts.keynote) {
-      add(new THREE.Vector3(PRESENTER_SPOT.x, STAGE.top, PRESENTER_SPOT.y), Math.PI, true, 'Dr. Byte (keynote)');
+      add(new THREE.Vector3(world.venue.stage.presenterSpot.x, world.venue.stage.top, world.venue.stage.presenterSpot.y), Math.PI, true, 'Dr. Byte (keynote)');
       this.slideCanvas.width = 1280;
       this.slideCanvas.height = 720;
       world.setScreenCanvas(this.slideCanvas);
@@ -252,7 +260,7 @@ export class BotCrowd {
       // Keynote speaker "talks".
       if (bot.fixed && bot.name.startsWith('Dr.')) avatar?.setSpeaking(Math.sin(now / 400) + Math.sin(now / 170) > 0.3);
     }
-    if (opts.blastPlayer && now - this.lastBlast > 30000 && this.world.localZone === 'lobby') {
+    if (opts.blastPlayer && now - this.lastBlast > 30000 && this.world.venue.kindOf(this.world.localZone) === 'networking') {
       this.lastBlast = now;
       const near = this.bots.filter((b) => !b.fixed && b.pos.distanceTo(this.world.pos) < 14);
       const shooter = near[Math.floor(Math.random() * near.length)];
