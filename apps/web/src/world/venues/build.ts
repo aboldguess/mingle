@@ -137,7 +137,7 @@ export function buildVenue(def: VenueDef): Venue {
       screenIdle = built.screenIdle;
       rope = built.rope;
     }
-    if (room.breakout) boards[room.id] = buildBreakout(ctx, room, frameMat);
+    if (room.breakout) boards[room.id] = buildBreakout(ctx, room, frameMat, def.rooms);
   }
   if (!screen || !screenIdle || !rope) throw new Error(`Venue ${def.id} needs a main hall with a stage`);
 
@@ -468,7 +468,7 @@ function idleScreenTexture(name: string, text?: string): THREE.CanvasTexture {
 
 // ------------------------------------------------------------------ breakout
 
-function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Material): Board {
+function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Material, rooms: RoomDef[]): Board {
   const b = room.breakout!;
   const r = room.rect;
   const cx = (r.minX + r.maxX) / 2;
@@ -503,7 +503,15 @@ function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Mat
   const board = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.8), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
   const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(3.35, 1.95, 0.05), frameMat);
   const inward = b.board === 'minX' || b.board === 'minZ' ? 1 : -1;
-  const edge = b.board === 'minX' ? r.minX : b.board === 'maxX' ? r.maxX : b.board === 'minZ' ? r.minZ : r.maxZ;
+  const edge0 = b.board === 'minX' ? r.minX : b.board === 'maxX' ? r.maxX : b.board === 'minZ' ? r.minZ : r.maxZ;
+  // A wall centred on this edge (shared with the next room) is half inside the room: hang the board on its face.
+  const OPP = { minX: 'maxX', maxX: 'minX', minZ: 'maxZ', maxZ: 'minZ' } as const;
+  const centred = rooms.some((o) => {
+    if (o.id === room.id && o.sides[b.board]?.center) return true;
+    const side = o.sides[OPP[b.board]];
+    return o.id !== room.id && side?.center && o.rect[OPP[b.board]] === edge0;
+  });
+  const edge = edge0 + (centred ? inward * WALL / 2 : 0);
   let bx: number;
   let bz: number;
   if (b.board === 'minZ' || b.board === 'maxZ') {
