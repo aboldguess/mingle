@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate, useOutletContext, useParams } from 'react-router-dom';
 import { api, type OrgDetails } from '../api';
 import { useSession } from '../session';
+import { useSite } from '../site';
+import { EmailOffNote } from './EmailOffNote';
 import { Logo } from './Logo';
 
 export interface OrgOutlet {
@@ -100,6 +102,7 @@ export function AppShell() {
 function VerifyBanner({ email }: { email: string }) {
   const [state, setState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
   const [message, setMessage] = useState('');
+  const site = useSite();
   const send = async () => {
     setState('sending');
     try {
@@ -113,7 +116,10 @@ function VerifyBanner({ email }: { email: string }) {
   return (
     <div className="verify-banner small" role="status">
       {state === 'sent' ? (
-        <>Sent. Check {email} for a link from Mingle.</>
+        <>
+          Sent. Check {email} for a link from Mingle.
+          {site && !site.emailEnabled && <EmailOffNote />}
+        </>
       ) : (
         <>
           Please confirm your email ({email}) so invitations and password resets reach you.{' '}

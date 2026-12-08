@@ -162,6 +162,31 @@ export async function serviceUninstall() {
   return 0;
 }
 
+/**
+ * Restart Mingle through auto-start, if it is installed, so it rereads .mingle/settings.env.
+ * Returns false when auto-start is not installed (the caller restarts it directly).
+ */
+export async function serviceRestart() {
+  if (isMac && fs.existsSync(macPlistPath())) {
+    // -k stops the running copy first; launchd then starts it again with the new settings.
+    const r = capture('launchctl', ['kickstart', '-k', `gui/${os.userInfo().uid}/${LABEL}`]);
+    if (r.code !== 0) throw new UserError(`launchctl kickstart failed: ${r.stderr.trim()}`);
+    return true;
+  }
+  if (isLinux && fs.existsSync('/etc/systemd/system/mingle.service')) {
+    const code = process.getuid?.() === 0 ? await run('systemctl', ['restart', 'mingle']) : await run('sudo', ['systemctl', 'restart', 'mingle']);
+    if (code !== 0) throw new UserError('systemctl restart mingle failed.');
+    return true;
+  }
+  if (isWindows && fs.existsSync(path.join(winStartupDir(), 'Mingle.cmd'))) {
+    // The startup script starts Mingle again 15 seconds after it stops.
+    const { down } = await import('./stack.mjs');
+    await down();
+    return true;
+  }
+  return false;
+}
+
 export async function serviceStatus() {
   if (isMac) {
     const r = capture('launchctl', ['print', `gui/${os.userInfo().uid}/${LABEL}`]);

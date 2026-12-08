@@ -542,6 +542,18 @@ export async function up(flags) {
   return code;
 }
 
+/** mingle restart: stop and start again so new settings (email, payments…) take effect. */
+export async function restart(flags = {}) {
+  const { serviceRestart } = await import('./service.mjs');
+  if (await serviceRestart()) {
+    log.ok('Restarting Mingle through auto-start. Give it a minute or two, then check with: ' + `${SELF} health`);
+    return 0;
+  }
+  log.step('Restarting Mingle…');
+  await down();
+  return up({ ...flags, detach: true, build: flags.build ?? false });
+}
+
 export async function down() {
   const compose = composeCommand();
   if (!compose) throw new UserError('Docker Compose is missing.');

@@ -100,6 +100,7 @@ Useful options:
 | `./mingle up --quick-tunnel` | Instant temporary `https://…trycloudflare.com` link to share, no account |
 | `./mingle up --no-office` | Skip PowerPoint support (saves a 1 GB download), PDF slides still work (`--office` undoes it) |
 | Ctrl+C, or `./mingle down` | Stop Mingle (your data is kept) |
+| `./mingle restart` | Stop and start again, e.g. after changing settings |
 | `./mingle doctor` | Check everything again |
 | `./mingle help` | Every command |
 
@@ -132,6 +133,24 @@ choice). Full details, including Cloudflare Access so only invited people can ge
 For a Mac mini with no screen, also turn on **System Settings > Users & Groups > Automatically log
 in as…** (FileVault must be off), because Docker Desktop only runs while someone is logged in. To undo
 auto-start: `./mingle service uninstall`.
+
+## Step 7 (recommended). Send real email
+
+Until you do this, Mingle can't email anyone: sign-up confirmations, password resets and sign-in
+links go to the server log instead, and the app says *"This server isn't sending email yet"*. To grab
+one of those links meanwhile:
+
+```bash
+./mingle email links
+```
+
+To switch on real email (about 10 minutes with a Gmail account), follow
+[EMAIL_SETUP.md](EMAIL_SETUP.md). The short version:
+
+```bash
+./mingle email setup                 # choose 1 for Gmail and paste a Google App Password
+./mingle email test you@gmail.com    # sends you a test email
+```
 
 ## Updating later
 

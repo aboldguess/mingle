@@ -268,6 +268,7 @@ export const SMTP_PRESETS = {
   icloud: { label: 'iCloud Mail', host: 'smtp.mail.me.com', port: 587, note: 'Use an app-specific password from account.apple.com. The From address must be your iCloud address.' },
   fastmail: { label: 'Fastmail', host: 'smtp.fastmail.com', port: 465, note: 'Create an app password under Settings > Privacy & Security.' },
   outlook: { label: 'Outlook / Microsoft 365', host: 'smtp.office365.com', port: 587, note: 'Your tenant must allow SMTP AUTH; Microsoft is phasing it out, so a dedicated provider is more reliable.' },
+  resend: { label: 'Resend (free: 3,000 emails a month; sends from your own domain)', host: 'smtp.resend.com', port: 465, user: 'resend', note: 'The username is just "resend". The password is an API key from resend.com/api-keys. The From address must be on the domain you verified in Resend (docs/EMAIL_SETUP.md).' },
   brevo: { label: 'Brevo (free tier: 300 emails a day)', host: 'smtp-relay.brevo.com', port: 587, note: 'Use the SMTP login and key from Brevo > SMTP & API.' },
   other: { label: 'Another SMTP server (Postmark, Amazon SES, Mailgun, your own…)', host: '', port: 587, note: 'Use the SMTP host, port, username and password your provider gives you.' },
 };
@@ -278,25 +279,49 @@ export function smtpUrl({ host, port, user, pass }) {
   return `${scheme}://${auth}${host}:${port}`;
 }
 
+/** Gmail app passwords are shown as "abcd efgh ijkl mnop"; the spaces are not part of it. */
+export function cleanPassword(provider, pass) {
+  return provider === 'gmail' ? String(pass ?? '').replace(/\s+/g, '') : pass;
+}
+
 export async function emailSetup(flags) {
   log.info('Mingle sends a few emails: confirming addresses, password resets, invitations and safety reports.');
+  log.info(`Step-by-step guide: ${c.bold('docs/EMAIL_SETUP.md')}`);
   const keys = Object.keys(SMTP_PRESETS);
   keys.forEach((k, i) => console.log(`  ${i + 1}. ${SMTP_PRESETS[k].label}`));
-  const pick = flags.provider ?? keys[Number(await ask('Which do you use? (number)', '1')) - 1];
+  const pick = flags.provider ?? keys[Number(await ask('Which do you use? (type the number)', '1')) - 1];
   const preset = SMTP_PRESETS[pick];
-  if (!preset) throw new UserError(`Unknown provider "${pick}"`);
+  if (!preset) throw new UserError(`Unknown provider "${pick}". Choose one of: ${keys.join(', ')}`);
   log.info(preset.note);
   const host = flags.host ?? (preset.host || (await ask('SMTP host (e.g. smtp.postmarkapp.com)')));
-  const port = Number(flags.smtpPort ?? (await ask('SMTP port', String(preset.port))));
-  const user = flags.user ?? (await ask('SMTP username (often your email address)'));
-  const pass = flags.password ?? (await askSecret('SMTP password (not shown)'));
+  const port = Number(flags.smtpPort ?? (preset.host ? preset.port : await ask('SMTP port', String(preset.port))));
+  const user = flags.user ?? preset.user ?? (await ask('SMTP username (often your email address)'));
+  const pass = cleanPassword(pick, flags.password ?? (await askSecret('SMTP password (not shown as you type or paste; press Enter when done)')));
   const fromAddr = flags.from ?? (await ask('Send from address', user.includes('@') ? user : ''));
+  if (pick === 'gmail' && user.includes('@') && fromAddr.toLowerCase() !== user.toLowerCase()) {
+    log.warn(`Gmail sends as ${user} unless ${fromAddr} is added under Gmail Settings > Accounts > "Send mail as".`);
+  }
   const operator = flags.operator ?? (await ask('Who runs this Mingle (shown on emails and legal pages)', readSettings().OPERATOR_NAME ?? ''));
   const contact = flags.contact ?? (await ask('Contact email for privacy and safety reports', readSettings().CONTACT_EMAIL ?? fromAddr));
-  if (!host || !user || !pass || !fromAddr) throw new UserError('Host, username, password and From address are all needed.');
+  if (!host || !user || !pass || !fromAddr) throw new UserError('Host, username, password and From address are all needed. Run it again: ./mingle email setup');
   writeSettings({ SMTP_URL: smtpUrl({ host, port, user, pass }), MAIL_FROM: `Mingle <${fromAddr}>`, OPERATOR_NAME: operator, CONTACT_EMAIL: contact });
-  log.ok('Saved to .mingle/settings.env (only readable by you). Restart Mingle to use it: mingle up');
-  log.info(`Then check it works: ${c.bold('mingle email test you@example.com')}`);
+  log.ok('Saved to .mingle/settings.env (only readable by you).');
+  let running = false;
+  try {
+    running = isRunning('app');
+  } catch {
+    /* Docker not running */
+  }
+  if (running && (flags.restart ?? (await confirm('Mingle is running. Restart it now so it starts sending email?', true)))) {
+    const { restart } = await import('./stack.mjs');
+    const code = await restart({});
+    if (code !== 0) return code;
+  } else if (running) {
+    log.info(`Mingle only reads the new settings when it starts: ${c.bold('./mingle restart')}`);
+  } else {
+    log.info(`Start Mingle so it uses them: ${c.bold('./mingle up -d')}`);
+  }
+  log.info(`Then send yourself a test: ${c.bold(`./mingle email test ${contact || fromAddr}`)}`);
   return 0;
 }
 
@@ -312,12 +337,93 @@ console.log('sent');
 
 export async function emailTest(flags, to) {
   if (!to || !to.includes('@')) throw new UserError('Who should get the test? mingle email test you@example.com');
-  if (!isRunning('app')) throw new UserError('Start Mingle first (mingle up -d).');
+  if (!isRunning('app')) throw new UserError('Start Mingle first: ./mingle up -d');
   const [cmd, pre] = compose();
   const r = capture(cmd, [...pre, ...composeArgs(['exec', '-T', '-e', `MINGLE_TEST_TO=${to}`, 'app', 'node', '--input-type=module', '-e', MAIL_TEST])], { env: composeEnv(), timeout: 60000 });
-  if (r.code !== 0) throw new UserError(`Email test failed: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ')}`);
-  log.ok(`Sent a test email to ${to}. Check the inbox (and spam folder).`);
+  if (r.code === 2) throw new UserError('The running app has no email settings. Run ./mingle email setup (or, if you already did, ./mingle restart), then try again.');
+  if (r.code !== 0) {
+    const detail = (r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ');
+    throw new UserError(`Email test failed: ${detail}\n  ${emailHint(detail)}\n  More help: docs/EMAIL_SETUP.md (Troubleshooting)`);
+  }
+  log.ok(`Sent a test email to ${to}. Check the inbox (and the spam folder) in the next minute or two.`);
   return 0;
+}
+
+/** Plain-words advice for the usual SMTP errors. */
+export function emailHint(detail) {
+  const d = String(detail);
+  if (/535|534|EAUTH|Invalid login|Username and Password not accepted|authentication/i.test(d))
+    return 'The username or password was refused. Gmail needs an App Password, not your normal password. Run ./mingle email setup again.';
+  if (/ETIMEDOUT|ECONNREFUSED|ECONNRESET|ESOCKET|timed? ?out/i.test(d))
+    return 'Could not reach the mail server. Check the host and port, and that your network allows outgoing mail ports (465/587).';
+  if (/ENOTFOUND|EAI_AGAIN|getaddrinfo/i.test(d)) return 'The mail server name was not found. Check the SMTP host for typos.';
+  if (/domain|not verified|550|553|554|sender/i.test(d))
+    return 'The provider refused the From address. It must be your own address (Gmail) or on a domain you verified with the provider.';
+  return 'Run ./mingle email setup again and check each answer.';
+}
+
+/** Emails the app logged instead of sending (no SMTP yet): newest last. */
+export function unsentEmails(logText) {
+  const out = [];
+  for (const line of String(logText).split(/\r?\n/)) {
+    const i = line.indexOf('{');
+    if (i < 0 || !line.includes('email (not sent')) continue;
+    try {
+      const e = JSON.parse(line.slice(i));
+      if (typeof e.msg === 'string' && e.msg.startsWith('email (not sent')) out.push({ time: e.time ? new Date(e.time) : null, to: e.to, subject: e.subject, link: e.link });
+    } catch {
+      /* not a JSON log line */
+    }
+  }
+  return out;
+}
+
+/** mingle email links: the sign-in, verify and reset links waiting in the log. */
+export async function emailLinks(flags) {
+  if (!isRunning('app')) throw new UserError('Mingle is not running, so there is no log to read. Start it: ./mingle up -d');
+  const [cmd, pre] = compose();
+  const r = capture(cmd, [...pre, ...composeArgs(['logs', '--no-color', '--no-log-prefix', '--tail', '5000', 'app'])], { env: composeEnv(), timeout: 60000 });
+  const mails = unsentEmails(`${r.stdout}\n${r.stderr}`).slice(-Number(flags.tail ?? 10));
+  if (!mails.length) {
+    log.info(readSettings().SMTP_URL ? 'Email is set up, so links are sent by email rather than written to the log.' : 'No emails waiting in the log since Mingle last started. Ask for the link again in the app, then rerun this.');
+    return 0;
+  }
+  log.info('Emails Mingle would have sent (newest last). Open the link in a browser:');
+  for (const m of mails) {
+    console.log(`\n  ${c.dim(m.time ? m.time.toLocaleString() : '')}  to ${c.bold(m.to ?? '?')}: ${m.subject ?? ''}`);
+    if (m.link) console.log(`  ${c.cyan(m.link)}`);
+  }
+  console.log();
+  log.info(`To send these by real email instead: ${c.bold('./mingle email setup')} (guide: docs/EMAIL_SETUP.md)`);
+  return 0;
+}
+
+/** Is email set up, and has the running app picked it up? */
+export async function emailCheck(s = readSettings(), fetchImpl = fetch, published = publishedAppAddress()) {
+  const host = (() => {
+    try {
+      return s.SMTP_URL ? new URL(s.SMTP_URL).hostname : '';
+    } catch {
+      return '?';
+    }
+  })();
+  const bases = [...new Set([published, ...[s.MINGLE_PORT, '3000'].filter(Boolean).map((p) => `localhost:${p}`)].filter(Boolean))];
+  let live;
+  for (const base of bases) {
+    try {
+      const res = await fetchImpl(`http://${base}/api/site`, { signal: AbortSignal.timeout(8000) });
+      if (!res.ok) continue;
+      live = Boolean((await res.json()).emailEnabled);
+      break;
+    } catch {
+      /* try the next address */
+    }
+  }
+  if (!s.SMTP_URL) {
+    return { ok: false, text: `Email: not set up, so sign-up and password-reset links only go to the log (${c.bold('./mingle email links')}). Fix: ${c.bold('./mingle email setup')} (docs/EMAIL_SETUP.md)` };
+  }
+  if (live === false) return { ok: false, text: `Email: set up (${host}), but the running app started before that. Fix: ${c.bold('./mingle restart')}` };
+  return { ok: true, text: `Email: sending through ${host}${live ? '' : ' (not checked live: Mingle is not running)'}` };
 }
 
 // ------------------------------------------------------------------ alerts
@@ -508,7 +614,8 @@ export async function health(flags) {
   if (!ok && flags.alert) await alert(s.ALERT_WEBHOOK_URL, 'Mingle is down', urls.join(', '));
   const office = await officeCheck(s);
   log[office.ok ? 'info' : 'warn'](office.text);
-  log.info(`Email: ${s.SMTP_URL ? 'SMTP set up' : 'not set up (emails go to the log): mingle email setup'}`);
+  const email = await emailCheck(s);
+  log[email.ok ? 'info' : 'warn'](email.text);
   log.info(`Alerts: ${s.ALERT_WEBHOOK_URL ? 'on' : 'off: mingle alerts setup'}`);
   log.info(`Payments: ${s.STRIPE_SECRET_KEY ? (s.STRIPE_SECRET_KEY.includes('_test_') ? 'Stripe test mode' : 'Stripe live') : 'off: mingle billing setup'}`);
   const dir = backupDir(s);

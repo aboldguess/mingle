@@ -85,6 +85,10 @@ Run them from the mingle folder and keep the `./`. Step-by-step Mac guide for be
 [docs/MAC_SETUP.md](docs/MAC_SETUP.md). More: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and
 [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 
+Sending real email (sign-up confirmations, password resets, sign-in links) with Gmail or your own
+domain, step by step: [docs/EMAIL_SETUP.md](docs/EMAIL_SETUP.md). Until then the app says the link is
+in the server log, and `./mingle email links` shows it.
+
 Tips:
 
 - Allow camera and microphone when the browser asks. Click the 3D view to capture the mouse; Esc frees it.
