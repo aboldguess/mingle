@@ -118,7 +118,8 @@ describe('event files', () => {
       ctx.app.inject({ method: 'PUT', url: `/api/meetings/${code}/screens/${screen}`, payload: body as object, headers: { origin: 'http://localhost:5173', ...headers } });
     expect((await put('podA', { fileId, page: 3 }, tokenA)).statusCode).toBe(200);
     expect((await put('main', { fileId, page: 0 }, tokenA)).statusCode).toBe(200);
-    expect((await put('lobby', { fileId, page: 0 }, tokenA)).statusCode).toBe(404);
+    // Breakout room ids come from the venue; anything not shaped like one is refused.
+    expect((await put('not%20a%20room', { fileId, page: 0 }, tokenA)).statusCode).toBe(404);
     expect((await put('podA', { fileId, page: 1 }, {})).statusCode).toBe(403);
 
     const b = await new Client(ctx.app).post(`/api/meetings/${code}/join`, { displayName: 'Ben' });

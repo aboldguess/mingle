@@ -276,7 +276,7 @@ async function until(page, fn, arg, what, timeout = 30000) {
     if (!(await guest.locator('.screen-library').count())) await guest.click('.screen-bar button:has-text("Slides")');
     await guest.click('.screen-file button:has-text("Show")');
     await guest.waitForSelector('.screen-bar:has-text("Slide 1 of")', { timeout: 30000 });
-    await until(host, () => window.__mingleWorld.venue.podScreens.podA.mesh.material.map?.isCanvasTexture === true, null, 'pod screen to sync', 20000);
+    await until(host, () => window.__mingleWorld.venue.boards.podA.screen.material.map?.isCanvasTexture === true, null, 'pod screen to sync', 20000);
     check(true, 'pod screens beside the whiteboards show slides for everyone');
     await guest.keyboard.press('Escape');
     await W(guest, () => { const w = window.__mingleWorld; w.teleport(-16, 25, 0); w.yaw = Math.PI; w.pitch = 0.08; });
