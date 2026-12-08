@@ -271,3 +271,4 @@ th { color: var(--muted); font-weight: 500; }
 .input-bad { border-color: var(--danger) !important; outline-color: var(--danger) !important; background: color-mix(in srgb, var(--danger) 6%, transparent); }
 .field-error { color: var(--danger); }
 .li-followup { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; border-left: 4px solid #0a66c2; }
+.email-off-note { margin-top: 0.5em; }

@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { api } from '../api';
 import { useSite } from '../site';
+import { EmailOffNote } from './EmailOffNote';
 
 interface Connection {
   id: string;
@@ -65,7 +66,7 @@ export function SavePassport({ defaultName = '' }: { defaultName?: string }) {
       {state === 'sent' ? (
         <div className="notice">
           Check your inbox: we've sent <strong>{email}</strong> a link. Click it on any device and your Passport is saved. No password needed.
-          {site && !site.emailEnabled && <div className="small muted">This server isn't sending email yet, so the link is in the server log (<code>./mingle logs</code>).</div>}
+          {site && !site.emailEnabled && <EmailOffNote />}
         </div>
       ) : (
         <>

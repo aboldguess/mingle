@@ -88,7 +88,8 @@ Docker Desktop's settings too. Logs: `%LOCALAPPDATA%\Mingle\mingle.log`.
 
 A checklist for the Mac mini (each command is explained below):
 
-1. `./mingle email setup`, restart with `./mingle up`, then `./mingle email test you@example.com`.
+1. `./mingle email setup` (it offers to restart Mingle), then `./mingle email test you@example.com`.
+   Step by step: [EMAIL_SETUP.md](EMAIL_SETUP.md).
 2. `./mingle alerts setup` so your phone hears about errors, failed backups and safety reports.
 3. `./mingle backup`, then `./mingle backup schedule` (nightly at 03:30), and
    `./mingle backup copy-to "/Volumes/Backup/Mingle"` (or a folder in iCloud Drive) for a copy off
@@ -104,23 +105,25 @@ A checklist for the Mac mini (each command is explained below):
 
 ### Email
 
-Mingle sends a handful of emails: confirming a new account's address, password resets, team
-invitations and safety reports. It sends them through your existing email provider's SMTP server,
-so nothing new to sign up for:
+Mingle sends a handful of emails: confirming a new account's address, password resets, sign-in
+links, team invitations and safety reports. It sends them through an SMTP server: your Gmail (with an
+App Password), or a sending service such as Resend or Brevo for mail from your own domain.
+
+**Step-by-step guide, including the Cloudflare DNS records that keep mail out of spam:
+[EMAIL_SETUP.md](EMAIL_SETUP.md).**
 
 ```bash
-./mingle email setup        # pick Gmail, iCloud, Fastmail, Microsoft 365, Brevo or any SMTP server
-./mingle up                 # restart so the app picks it up
+./mingle email setup        # pick Gmail, iCloud, Fastmail, Microsoft 365, Resend, Brevo or any SMTP server
 ./mingle email test you@example.com
+./mingle email status       # is it set up, and is the running app using it?
 ```
 
-Gmail and iCloud need an *app password* (the setup tells you where to make one), not your normal
-password. Gmail allows around 500 emails a day, which is plenty while testing; for bigger events a
-sending service such as Brevo (free tier), Postmark or Amazon SES delivers more reliably. The
-password is kept in `.mingle/settings.env`, readable only by your user.
+`./mingle email setup` offers to restart Mingle so the app picks the settings up (or run
+`./mingle restart`). The password is kept in `.mingle/settings.env`, readable only by your user.
 
 Until email is set up, every email (with its link) is written to the app log instead, so you can
-still test sign-up and password reset: `./mingle logs` and look for `email (not sent`.
+still test sign-up and password reset: `./mingle email links` lists them. `./mingle doctor` and
+`./mingle health` warn while email is off.
 
 ### Alerts
 

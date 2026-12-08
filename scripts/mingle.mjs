@@ -26,6 +26,7 @@ ${c.bold('Run')}
       --no-office                Skip PowerPoint support (the office container, about 1 GB): PDF
                                  slides still work. Remembered; --office turns it back on
   mingle down                    Stop everything (data is kept)
+  mingle restart                 Stop and start again, e.g. after changing email or payment settings
   mingle status                  What is running and where
   mingle logs [--tail n]         Follow the logs
   mingle doctor                  Check this machine is ready
@@ -51,8 +52,10 @@ ${c.bold('Look after it')}
   mingle backup copy-to <folder> Also copy each backup there (external disk, iCloud Drive…); "off" to stop
   mingle backup ping <url>       Tell healthchecks.io (or similar) after each backup, so you hear if they stop
   mingle restore <file> [--yes]  Put a backup back (takes a safety backup first)
-  mingle email setup             Send real email through your provider's SMTP (Gmail, iCloud, Fastmail…)
+  mingle email setup             Send real email through Gmail, Resend, Brevo or any SMTP (docs/EMAIL_SETUP.md)
   mingle email test <address>    Send a test email from the running app
+  mingle email links             Show sign-up/reset links written to the log while email is off
+  mingle email status            Is email set up, and is the running app using it?
   mingle alerts setup            Get a phone or Slack/Discord alert when something breaks
   mingle alerts test
   mingle billing setup           Take payments with Stripe (paste your secret key; test mode first)
@@ -65,7 +68,7 @@ ${c.bold('Start automatically')}
 Settings live in .mingle/settings.env (git-ignored).
 `;
 
-const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'office', 'overwrite-dns', 'access', 'delete', 'follow', 'help'];
+const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'office', 'overwrite-dns', 'access', 'delete', 'follow', 'restart', 'help'];
 
 async function doctor() {
   let ok = true;
@@ -92,8 +95,12 @@ async function doctor() {
   log.info(free === port ? `Port ${port} is free` : `Port ${port} is busy; Mingle would use ${free}`);
   log.info(`LAN address: ${lanAddresses()[0] ?? 'none found'}`);
   log.info(`Video: ${(s.MINGLE_LIVEKIT ?? 'local') === 'external' ? `LiveKit Cloud (${s.MINGLE_LIVEKIT_URL})` : 'local LiveKit container'}`);
-  const office = await (await import('./lib/ops.mjs')).officeCheck(s);
+  const ops = await import('./lib/ops.mjs');
+  const office = await ops.officeCheck(s);
   check(office.ok, office.text);
+  // Flagged, but not a failure: Mingle works without email (links go to the log).
+  const email = await ops.emailCheck(s);
+  log[email.ok ? 'ok' : 'warn'](email.text);
   log.info(`Tunnel: ${s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : 'none'}   Settings: ${fs.existsSync(SETTINGS_FILE) ? SETTINGS_FILE : 'defaults'}`);
   return ok ? 0 : 1;
 }
@@ -114,6 +121,8 @@ async function main(argv) {
     case 'up':
     case 'start':
       return (await stack()).up(flags);
+    case 'restart':
+      return (await stack()).restart(flags);
     case 'down':
     case 'stop':
       return (await stack()).down(flags);
@@ -153,6 +162,12 @@ async function main(argv) {
       const m = await ops();
       if (sub === 'setup') return m.emailSetup(flags);
       if (sub === 'test') return m.emailTest(flags, arg);
+      if (sub === 'links') return m.emailLinks(flags);
+      if (sub === 'status' || !sub) {
+        const r = await m.emailCheck();
+        log[r.ok ? 'ok' : 'warn'](r.text);
+        return r.ok ? 0 : 1;
+      }
       break;
     }
     case 'billing': {
