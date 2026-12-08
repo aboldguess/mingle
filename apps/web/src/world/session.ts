@@ -299,17 +299,17 @@ export class WorldSession {
   }
 
   /** Send our profile, hand and (if host) the mic holder to everyone. */
-  private announceSelf() {
-    this.send({ t: 'p', ...this.profile }, true);
-    for (const st of this.myStrokes) this.send({ t: 'wb', s: st }, true);
-    if (this.isHost(this.room.localParticipant) && this.branding) this.send({ t: 'brand', ...this.branding }, true);
-    if (this.hands.has(this.room.localParticipant.identity)) this.send({ t: 'r', up: true }, true);
-    if (this.isHost(this.room.localParticipant) && this.micHolder) this.send({ t: 'm', id: this.micHolder }, true);
+  private announceSelf(to?: string[]) {
+    this.send({ t: 'p', ...this.profile }, true, to);
+    for (const st of this.myStrokes) this.send({ t: 'wb', s: st }, true, to);
+    if (this.isHost(this.room.localParticipant) && this.branding) this.send({ t: 'brand', ...this.branding }, true, to);
+    if (this.hands.has(this.room.localParticipant.identity)) this.send({ t: 'r', up: true }, true, to);
+    if (this.isHost(this.room.localParticipant) && this.micHolder) this.send({ t: 'm', id: this.micHolder }, true, to);
     if (this.isHost(this.room.localParticipant)) {
-      this.send(this.stageMsg(), true);
-      if (this.hushed) this.send({ t: 'hush', on: true }, true);
+      this.send(this.stageMsg(), true, to);
+      if (this.hushed) this.send({ t: 'hush', on: true }, true, to);
     }
-    for (const m of this.myScreens.values()) this.send({ ...m, re: true } as Msg, true);
+    for (const m of this.myScreens.values()) this.send({ ...m, re: true } as Msg, true, to);
   }
 
   /** Tell everyone what a screen now shows (null = take it down). */
@@ -571,6 +571,8 @@ export class WorldSession {
     // Tell the newcomer where we are, who we are, and the hall's state right away.
     this.world.forceSendState();
     this.announceSelf();
+    // A newcomer's data channel can still be opening when that first burst goes out: say it again, just to them.
+    if (!initial) setTimeout(() => { if (this.room.remoteParticipants.has(p.identity)) this.announceSelf([p.identity]); }, 2500);
     if (!initial) this.system(`${p.name || 'Someone'} arrived`);
     this.events.onRosterChange?.();
   }

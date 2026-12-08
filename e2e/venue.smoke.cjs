@@ -163,11 +163,14 @@ async function until(page, fn, arg, what, timeout = 30000) {
   const nearTable = await W(guest, () => { const w = window.__mingleWorld; return w.venue.groupTables.some((t) => Math.hypot(t.x - w.pos.x, t.y - w.pos.z) < 2); });
   check(nearTable, 'discussion groups seat people at tables');
   await host.click('button:has-text("End groups")');
-  await host.fill('input[placeholder^="Event name"]', 'Cambridge Tech Week');
-  await host.fill('input[placeholder^="Sponsor"]', 'Boondoggle');
-  await host.click('button:has-text("Update signs")');
-  await until(guest, () => window.__mingleSession.branding?.name === 'Cambridge Tech Week', null, 'branding to reach the guest');
-  check(true, 'host branding reaches everyone');
+  // Branding is a paid extra: a new Free account sees it locked, so only test it when it's there.
+  if (await host.locator('input[placeholder^="Event name"]').count()) {
+    await host.fill('input[placeholder^="Event name"]', 'Cambridge Tech Week');
+    await host.fill('input[placeholder^="Sponsor"]', 'Boondoggle');
+    await host.click('button:has-text("Update signs")');
+    await until(guest, () => window.__mingleSession.branding?.name === 'Cambridge Tech Week', null, 'branding to reach the guest');
+    check(true, 'host branding reaches everyone');
+  } else console.log('skip - branding is locked on the Free plan');
   await host.keyboard.press('Tab');
 
   // Teleport next to someone.
@@ -258,8 +261,8 @@ async function until(page, fn, arg, what, timeout = 30000) {
     const late = await mk();
     await late.goto(url);
     await late.waitForSelector('.studio', { timeout: 15000 });
-    await late.fill('input[placeholder="Your name"]', 'Late Larry').catch(() => {});
-    await late.click('button:has-text("Walk in")').catch(() => late.click('button:has-text("Open the venue")'));
+    await late.getByLabel('Your name').fill('Late Larry');
+    await late.click('button:has-text("Enter the venue")');
     await late.waitForSelector('.world-canvas', { timeout: 20000 });
     await until(late, () => window.__mingleWorld.venue.screen.material.map?.isCanvasTexture === true, null, 'late arrival sees the slides', 30000);
     check(true, 'late arrivals see the slides that are up');
@@ -269,6 +272,8 @@ async function until(page, fn, arg, what, timeout = 30000) {
     await W(guest, () => window.__mingleWorld.teleport(-16, 27, 0));
     await guest.waitForSelector('.screen-bar:has-text("Pod A screen")');
     await guest.keyboard.press('KeyL');
+    // The bar's Slides button does the same as L, if a click left focus somewhere odd.
+    if (!(await guest.locator('.screen-library').count())) await guest.click('.screen-bar button:has-text("Slides")');
     await guest.click('.screen-file button:has-text("Show")');
     await guest.waitForSelector('.screen-bar:has-text("Slide 1 of")', { timeout: 30000 });
     await until(host, () => window.__mingleWorld.venue.podScreens.podA.mesh.material.map?.isCanvasTexture === true, null, 'pod screen to sync', 20000);
