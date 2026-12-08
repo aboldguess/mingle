@@ -36,7 +36,7 @@ export type Feature = (typeof FEATURES)[number];
  * feature missing from this list is shown as "coming soon" and cannot be
  * bought, so nobody pays for something that isn't there.
  */
-export const BUILT_FEATURES: ReadonlySet<Feature> = new Set<Feature>(['branding', 'prioritySupport']);
+export const BUILT_FEATURES: ReadonlySet<Feature> = new Set<Feature>(['branding', 'allVenues', 'prioritySupport']);
 /** Whether more breakout rooms than the venue's standard two can be used yet. */
 export const EXTRA_BREAKOUT_ROOMS_BUILT = false;
 

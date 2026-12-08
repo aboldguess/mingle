@@ -136,6 +136,8 @@ export const meetings = pgTable(
     registrationOpen: boolean('registration_open').notNull().default(true),
     /** Up to three questions asked when people register. */
     questions: text('questions').array().notNull().default(sql`'{}'::text[]`),
+    /** Which venue the event is in: a venue id from apps/server/src/venues.ts (and apps/web/src/world/venues). */
+    venueId: text('venue_id').notNull().default('atrium'),
     /** Bumped on each cover upload, for cache busting. 0 = no cover. */
     coverVersion: integer('cover_version').notNull().default(0),
     startedAt: timestamp('started_at', { withTimezone: true }),

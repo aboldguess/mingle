@@ -1,0 +1,1 @@
+ALTER TABLE "meetings" ADD COLUMN "venue_id" text DEFAULT 'atrium' NOT NULL;

@@ -9,7 +9,8 @@ import { requireOrgRole, requireUser, roleAtLeast } from '../lib/auth.js';
 import { newMeetingCode } from '../lib/crypto.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } from '../lib/errors.js';
 import { hasBlockedWord, maskText } from '../lib/filter.js';
-import { doorLimit } from '../entitlements.js';
+import { doorLimit, effectivePlan, eventEntitlements, type EventEntitlements } from '../entitlements.js';
+import { venueAllowed, venueById } from '../venues.js';
 import { entitlementsFor } from '../services/entitlements.js';
 import { convertDeckToPdf, MAX_DECK_BYTES, officeStatus, PPTX_TYPE } from '../services/convert.js';
 import { roomNameFor, type MediaService } from '../services/livekit.js';
@@ -42,7 +43,25 @@ const meetingInput = z.object({
   capacity: z.coerce.number().int().min(1).max(100000).nullable().optional(),
   registrationOpen: z.boolean().optional(),
   questions: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+  /** Which venue the event is in (see apps/server/src/venues.ts). */
+  venueId: z.string().trim().max(40).optional(),
 });
+
+/** Refuse a venue that doesn't exist or that this event's plan doesn't include. */
+function checkVenue(venueId: string | undefined, ent: EventEntitlements) {
+  if (venueId === undefined) return;
+  const venue = venueById(venueId);
+  if (!venue) throw badRequest('That venue does not exist', 'unknown_venue');
+  if (!venueAllowed(venue, ent.features)) {
+    throw new HttpError(
+      403,
+      'venue_locked',
+      venue.tier === 'premium'
+        ? `${venue.name} is a premium venue: it comes with Pro, an Event Pass, or a Premium venue unlock for this event.`
+        : `${venue.name} comes with the Host plan, or an Event Pass for this event.`,
+    );
+  }
+}
 
 const joinBody = z.object({ displayName: z.string().trim().min(1).max(80).optional() });
 
@@ -104,6 +123,7 @@ export function serializeMeeting(m: Meeting, appUrl: string) {
     capacity: m.capacity,
     registrationOpen: m.registrationOpen,
     questions: m.questions,
+    venueId: m.venueId,
     coverUrl: coverUrl(m),
     startedAt: m.startedAt,
     endedAt: m.endedAt,
@@ -205,6 +225,8 @@ async function issueJoin(
     muteOnEntry: meeting.muteOnEntry && !who.isHost,
     isPresenter,
     role,
+    /** Which venue to build. An unknown id (an older server's venue) falls back to The Atrium. */
+    venueId: venueById(meeting.venueId)?.id ?? 'atrium',
     /** The stage starts roped off when the host pre-agreed who presents. */
     stageRestricted: meeting.presenterEmails.length > 0,
     /** Events are never cut off by a plan; kept for older clients. */
@@ -250,6 +272,8 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     const { org } = await requireOrgRole(db, user, req.params.orgId);
     const body = meetingInput.parse(req.body ?? {});
     body.title = maskText(body.title, blockedWords);
+    // A new event has no unlocks yet, so the plan alone decides.
+    checkVenue(body.venueId, eventEntitlements(effectivePlan(org)));
     let meeting: Meeting | undefined;
     for (let attempt = 0; attempt < 5 && !meeting; attempt++) {
       [meeting] = await db
@@ -279,6 +303,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
       guestsAllowed: meeting.allowGuests && !org.membersOnlyMeetings,
       waitingRoom: meeting.waitingRoom,
       coverUrl: coverUrl(meeting),
+      venueId: meeting.venueId,
       eventRole: access.eventRole,
     };
     // Full details (settings, description) only for org members.
@@ -292,6 +317,8 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     requireHost(access);
     const body = meetingInput.partial().parse(req.body ?? {});
     if (body.title) body.title = maskText(body.title, blockedWords);
+    // Saving the venue it already has is always fine (the plan may have changed since).
+    if (body.venueId !== undefined && body.venueId !== access.meeting.venueId) checkVenue(body.venueId, await entitlementsFor(db, access.meeting, access.org));
     const [updated] = await db.update(meetings).set(body).where(eq(meetings.id, access.meeting.id)).returning();
     await audit(db, req, { orgId: access.org.id, actorId: user.id, action: 'meeting.updated', target: access.meeting.code });
     return { meeting: serializeMeeting(updated!, config.APP_URL) };
