@@ -274,3 +274,43 @@ test('office: doctor explains how to get PowerPoint uploads back', async () => {
   await officeCheck({}, async (u) => (asked.push(u), { ok: true, json: async () => ({ powerpoint: true }) }), '192.168.1.20:3001');
   assert.equal(asked[0], 'http://192.168.1.20:3001/api/slides/status');
 });
+
+test('email: Gmail app password spaces are dropped, other passwords kept', async () => {
+  const { cleanPassword, SMTP_PRESETS, smtpUrl } = await import('../lib/ops.mjs');
+  assert.equal(cleanPassword('gmail', 'abcd efgh ijkl mnop'), 'abcdefghijklmnop');
+  assert.equal(cleanPassword('other', 'pass word'), 'pass word');
+  const r = SMTP_PRESETS.resend;
+  assert.equal(smtpUrl({ host: r.host, port: r.port, user: r.user, pass: 're_123' }), 'smtps://resend:re_123@smtp.resend.com:465');
+});
+
+test('email links: finds emails the app logged instead of sending', async () => {
+  const { unsentEmails } = await import('../lib/ops.mjs');
+  const line = JSON.stringify({ level: 30, time: 1765000000000, to: 'a@b.com', subject: 'Reset your Mingle password', link: 'https://m.x/reset?t=1', msg: 'email (not sent, SMTP_URL is not set):\nHi' });
+  const text = ['{"level":30,"msg":"server listening"}', 'not json', line, `app-1  | ${line}`].join('\n');
+  const found = unsentEmails(text);
+  assert.equal(found.length, 2);
+  assert.equal(found[0].to, 'a@b.com');
+  assert.equal(found[0].link, 'https://m.x/reset?t=1');
+  assert.ok(found[0].time instanceof Date);
+});
+
+test('email check: not set up, set up but not restarted, and working', async () => {
+  const { emailCheck, emailHint } = await import('../lib/ops.mjs');
+  const answer = (body) => async () => ({ ok: true, json: async () => body });
+  const down = async () => {
+    throw new Error('ECONNREFUSED');
+  };
+  let r = await emailCheck({}, answer({ emailEnabled: false }), null);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /email setup/);
+  r = await emailCheck({ SMTP_URL: 'smtps://u:p@smtp.gmail.com:465' }, answer({ emailEnabled: false }), null);
+  assert.equal(r.ok, false);
+  assert.match(r.text, /restart/);
+  r = await emailCheck({ SMTP_URL: 'smtps://u:p@smtp.gmail.com:465' }, answer({ emailEnabled: true }), null);
+  assert.deepEqual(r, { ok: true, text: 'Email: sending through smtp.gmail.com' });
+  r = await emailCheck({ SMTP_URL: 'smtps://u:p@smtp.gmail.com:465' }, down, null);
+  assert.equal(r.ok, true);
+  assert.match(r.text, /not checked live/);
+  assert.match(emailHint('Invalid login: 535-5.7.8 Username and Password not accepted'), /App Password/);
+  assert.match(emailHint('connect ETIMEDOUT 1.2.3.4:465'), /465\/587/);
+});

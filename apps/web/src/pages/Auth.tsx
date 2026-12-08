@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
 import { Logo } from '../components/Logo';
+import { EmailOffNote } from '../components/EmailOffNote';
 import { useSession } from '../session';
 import { useSite } from '../site';
 
@@ -14,6 +15,7 @@ export function LoginPage() {
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { refresh } = useSession();
+  const site = useSite();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +64,12 @@ export function LoginPage() {
         <button type="button" className="btn" disabled={linkState !== 'idle'} onClick={sendLink}>
           {linkState === 'sent' ? 'Check your inbox' : linkState === 'busy' ? 'Sending…' : 'Email me a sign-in link instead'}
         </button>
-        {linkState === 'sent' && <div className="notice small">If there's an account for {email}, a sign-in link is on its way. It works once, for an hour.</div>}
+        {linkState === 'sent' && (
+          <div className="notice small">
+            If there's an account for {email}, a sign-in link is on its way. It works once, for an hour.
+            {site && !site.emailEnabled && <EmailOffNote />}
+          </div>
+        )}
         <p className="small muted"><Link to={`/forgot-password${email ? `?email=${encodeURIComponent(email)}` : ''}`}>Forgot your password?</Link></p>
         <p className="small muted">New to Mingle? <Link to={`/signup?next=${encodeURIComponent(next)}`}>Create an account</Link></p>
       </form>
@@ -145,7 +152,7 @@ export function ForgotPasswordPage() {
           <>
             <p>If there's an account for <strong>{email}</strong>, we've emailed it a link to choose a new password. The link works for an hour.</p>
             {site && !site.emailEnabled && (
-              <p className="small muted">This server isn't set up to send email yet, so the link is in the server's log (<code>./mingle logs</code>).</p>
+              <EmailOffNote />
             )}
             <p className="small muted"><Link to="/login">Back to sign in</Link></p>
           </>
