@@ -53,6 +53,8 @@ export interface Meeting {
   registrationOpen?: boolean;
   questions?: string[];
   coverUrl?: string | null;
+  /** Which venue the event is in (apps/web/src/world/venues). */
+  venueId?: string;
   joinUrl: string;
   eventUrl?: string;
 }
@@ -149,6 +151,8 @@ export interface JoinResult {
   /** The stage starts roped off for everyone but presenters. */
   stageRestricted?: boolean;
   planLimitEndsAt: string | null;
+  /** Which venue to build. */
+  venueId?: string;
   /** What this event includes, so the venue can quietly lock paid extras for the organiser. */
   entitlements?: { plan: PlanId; pass: boolean; features: string[]; breakoutRooms: number | null };
 }

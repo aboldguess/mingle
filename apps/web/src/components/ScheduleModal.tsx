@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Meeting } from '../api';
 import { useOrg } from './AppShell';
+import { VenuePicker } from './VenuePicker';
 
 function toLocalInput(d: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -61,6 +62,7 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
     presenters: (meeting?.presenterEmails ?? []).join(', '),
     cohosts: (meeting?.cohostEmails ?? []).join(', '),
     sponsors: (meeting?.sponsorEmails ?? []).join(', '),
+    venueId: meeting?.venueId ?? 'atrium',
   });
   const [cover, setCover] = useState<{ file: File; preview: string } | null>(null);
   const [coverUrl, setCoverUrl] = useState(meeting?.coverUrl ?? null);
@@ -90,6 +92,7 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
         presenterEmails: emails(form.presenters),
         cohostEmails: emails(form.cohosts),
         sponsorEmails: emails(form.sponsors),
+        venueId: form.venueId,
       };
       const { meeting: saved } = editing
         ? await api<{ meeting: Meeting }>(`/meetings/${meeting!.code}`, { method: 'PATCH', body })
@@ -141,6 +144,11 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
               {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
             </select>
           </label>
+          <div className="stack" style={{ gap: '0.4rem' }}>
+            <span className="small" style={{ fontWeight: 500 }}>Venue</span>
+            <VenuePicker value={form.venueId} onChange={(venueId) => setForm({ ...form, venueId })} features={details.plan.features} planName={details.plan.name} />
+            <a className="small" href={`/play?venue=${form.venueId}`} target="_blank" rel="noreferrer">Walk around it first (opens a solo demo)</a>
+          </div>
           <label className="check"><input type="checkbox" checked={form.allowGuests} onChange={(e) => setForm({ ...form, allowGuests: e.target.checked })} />Guests can walk in without an account</label>
           <label className="check"><input type="checkbox" checked={form.waitingRoom} onChange={(e) => setForm({ ...form, waitingRoom: e.target.checked })} />Queue at the door for people outside the team</label>
           <label className="check"><input type="checkbox" checked={form.muteOnEntry} onChange={(e) => setForm({ ...form, muteOnEntry: e.target.checked })} />Mute people when they arrive</label>

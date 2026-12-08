@@ -161,6 +161,10 @@ function Venue(props: WorldViewProps) {
   const [showHelp, setShowHelp] = useState(true);
   const venueDef = getVenueDef(props.venue);
   const [zone, setZone] = useState<Zone>(venueDef.defaultZone);
+  // Tips and help were written for The Atrium; say where things are in other venues.
+  const hallLabel = venueDef.rooms.find((r) => r.stage)?.label ?? 'the hall';
+  const here = (text: string) =>
+    venueDef.id === 'atrium' ? text : text.replace('through the big doors', `in the ${hallLabel.replace(/^The /, '')}`).replace('The glass pods in the back corners are', 'The breakout rooms are');
   const zoneLabel = (z: Zone) => worldRef.current?.venue.labelOf(z) ?? z;
   const zoneKind = (z: Zone | null | undefined) => worldRef.current?.venue.kindOf(z) ?? null;
   const [chat, setChat] = useState<ChatLine[]>([]);
@@ -1097,7 +1101,7 @@ function Venue(props: WorldViewProps) {
 
       {tip && !showHelp && !frontRow && !deck && !deckBusy && (
         <div className="hud-tip">
-          <span>💡 {touch ? tip.touch : tip.text}</span>
+          <span>💡 {here(touch ? tip.touch : tip.text)}</span>
           <button className="tip-skip" onClick={() => doneTip(tip.id)}>Got it</button>
         </div>
       )}
@@ -1250,7 +1254,7 @@ function Venue(props: WorldViewProps) {
         <div className="hud-pause" onClick={(e) => e.target === e.currentTarget && setShowHelp(false)}>
           <div className="pause-card">
             <h2>Welcome to {props.title}</h2>
-            <p className="muted">Walk up to people to talk. Keynotes are through the big doors.</p>
+            <p className="muted">{here('Walk up to people to talk. Keynotes are through the big doors.')}</p>
             <button className="btn btn-primary btn-lg" onClick={() => { resumeAudio(); setShowHelp(false); if (!touch) void worldRef.current?.lock(); }}>
               {touch ? 'Tap to start' : 'Click to play'}
             </button>

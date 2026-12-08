@@ -236,6 +236,7 @@ function LiveVenue({ info, join, choices, color, profile, onLeave }: { info: Mee
       code={info.code}
       isHost={join.isHost}
       stageRestricted={join.stageRestricted}
+      venue={join.venueId}
       joinToken={join.token}
       planLimitEndsAt={join.planLimitEndsAt}
       entitlements={join.entitlements}
