@@ -11,6 +11,12 @@ export interface PlayerState {
   pitch: number;
 }
 
+/** Typing somewhere (a text box), as opposed to a focused checkbox or button, which shouldn't swallow keys. */
+export function isTextEntry(el: Element | null): boolean {
+  if (el instanceof HTMLTextAreaElement || (el instanceof HTMLElement && el.isContentEditable)) return true;
+  return el instanceof HTMLInputElement && !['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file'].includes(el.type);
+}
+
 /** Normal field of view, and how far the scroll-wheel zoom goes. */
 export const BASE_FOV = 72;
 export const MAX_ZOOM = 6;
@@ -231,7 +237,7 @@ export class World {
     const canvas = this.renderer.domElement;
     const isTyping = () => {
       const el = document.activeElement;
-      return el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement;
+      return isTextEntry(el);
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (!this.inputEnabled || isTyping()) return;

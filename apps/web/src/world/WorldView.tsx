@@ -7,7 +7,7 @@ import { BoothPanel, type BoothUpdate, ModelViewer } from './booth-panel';
 import { BoothRuntime, type BoothModel, type BoothState, DEMO_BOOTHS, demoDeck } from './booths';
 import { sha256, toGlb } from './model-import';
 import { Captioner, captionsSupported } from './captions';
-import { World } from './engine';
+import { isTextEntry, World } from './engine';
 import { findMatches, type Match } from './match';
 import { DEMO_INTERESTS, MAX_INTERESTS, MAX_WAVES, WingmatePanel, type WingmateState } from './wingmate';
 import { api } from '../api';
@@ -1288,7 +1288,7 @@ function Venue(props: WorldViewProps) {
   // HUD keyboard shortcuts.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement;
+      const typing = isTextEntry(document.activeElement);
       if (typing) return;
       if (board) return;
       if (e.code === 'Escape' && frontRow) setFrontRow(false);

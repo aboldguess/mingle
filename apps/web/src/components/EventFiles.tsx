@@ -102,6 +102,11 @@ export function EventFiles(props: { code: string; status: string; signedIn: bool
         </p>
       )}
       {!canUpload && <p className="muted small" style={{ margin: 0 }}>Slides, files and whiteboards shared at this event.</p>}
+      {canManage && !debrief.enabled && (
+        <p className="small muted locked-tool" style={{ margin: 0 }}>
+          🔒 Delegates can’t download these afterwards on the Free plan. The debrief pack comes with Host and Pro, or as a one-off £9 unlock for this event from its event unlocks.
+        </p>
+      )}
       {message && <div className={message.error ? 'error' : 'notice'}>{message.text}</div>}
       {visible.length === 0 ? (
         <p className="muted small" style={{ margin: 0 }}>Nothing shared yet.</p>
