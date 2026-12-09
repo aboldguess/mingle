@@ -337,3 +337,49 @@ test('update keeps the running port and exposure', async () => {
   assert.deepEqual(exposureFlags([{ URL: '192.168.1.9', TargetPort: 3000, PublishedPort: 3000 }]), { port: '3000', lan: true, lanIp: '192.168.1.9' });
   assert.deepEqual(exposureFlags([]), {});
 });
+
+test('findFreePort waits for the preferred port to be let go before moving', async () => {
+  let calls = 0;
+  // Busy for the first two probes (Docker still releasing it), then free.
+  const probe = async (port) => (port === 3000 ? ++calls > 2 : true);
+  assert.equal(await findFreePort(3000, { hosts: ['0.0.0.0'], settleMs: 5000, probe }), 3000);
+  // Without waiting it moves on at once.
+  calls = 0;
+  assert.equal(await findFreePort(3000, { hosts: ['0.0.0.0'], probe }), 3001);
+  // Held for good: it moves after the wait.
+  const held = async (port) => port !== 3000;
+  assert.equal(await findFreePort(3000, { hosts: ['0.0.0.0'], settleMs: 1200, probe: held }), 3001);
+});
+
+test('exposure check flags why Mingle only works on this machine', async () => {
+  const { exposureProblems, parsePublished, tunnelOriginPort, countProcesses } = await import('../lib/ops.mjs');
+  assert.deepEqual(parsePublished('0.0.0.0:3001\n[::]:3001\n'), { host: '0.0.0.0', port: 3001 });
+  assert.deepEqual(parsePublished('[::]:3000'), { host: '::', port: 3000 });
+  assert.equal(parsePublished(''), undefined);
+  assert.equal(tunnelOriginPort(tunnelConfigYaml({ id: 't', credentials: '/c.json', hostname: 'a.b.com', rtcHostname: 'r.b.com', originHost: '127.0.0.1', port: 3001, livekitPort: 7880 })), 3001);
+  const ps = [
+    '/opt/homebrew/bin/cloudflared tunnel --no-autoupdate --config /Users/p/mingle/.mingle/cloudflared.yml run',
+    '/opt/homebrew/bin/cloudflared tunnel --no-autoupdate --config /Users/p/mingle/.mingle/cloudflared.yml run',
+    '/opt/homebrew/bin/node /Users/p/mingle/scripts/mingle.mjs up --wait-docker 600',
+    '/opt/homebrew/bin/node /Users/p/mingle/scripts/mingle.mjs up',
+    '/opt/homebrew/bin/node /Users/p/mingle/scripts/mingle.mjs health',
+  ].join('\n');
+  assert.deepEqual(countProcesses(ps), { tunnels: 2, ups: 2 });
+
+  const healthy = { mode: 'internet', preferredPort: 3000, app: { host: '0.0.0.0', port: 3000 }, tunnel: true, tunnelPort: 3000, tunnels: 1, ups: 1, localOk: true, lanOk: true, publicOk: true, publicUrl: 'https://m.example.com' };
+  assert.deepEqual(exposureProblems(healthy), []);
+  assert.deepEqual(exposureProblems({ ...healthy, app: undefined }), []);
+
+  const texts = (o) => exposureProblems({ ...healthy, ...o }).map((p) => p.text).join('\n');
+  assert.match(texts({ app: { host: '127.0.0.1', port: 3000 } }), /only publishes it on 127\.0\.0\.1/);
+  assert.equal(exposureProblems({ ...healthy, mode: 'localhost', app: { host: '127.0.0.1', port: 3000 }, lanOk: undefined }).length, 0);
+  assert.match(texts({ app: { host: '0.0.0.0', port: 3001 }, tunnelPort: 3001 }), /port 3001, not its usual 3000/);
+  assert.match(texts({ tunnelPort: 3000, app: { host: '0.0.0.0', port: 3001 } }), /tunnel sends visitors to port 3000/);
+  assert.match(texts({ tunnels: 0 }), /cloudflared is not running/);
+  assert.match(texts({ tunnels: 2 }), /2 copies of the Cloudflare tunnel/);
+  assert.match(texts({ ups: 2 }), /2 copies of "mingle up"/);
+  assert.match(texts({ lanOk: false, lanIp: '192.168.1.5' }), /not on its LAN address 192\.168\.1\.5:3000/);
+  assert.match(texts({ publicOk: false }), /not at https:\/\/m\.example\.com/);
+  // Without a tunnel, tunnel process counts don't matter.
+  assert.equal(exposureProblems({ ...healthy, tunnel: false, tunnels: 0, tunnelPort: undefined }).length, 0);
+});

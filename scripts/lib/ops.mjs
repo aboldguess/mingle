@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { LIVEKIT_CONFIG_REL, composeArgs, composeCommand } from './stack.mjs';
-import { REPO_ROOT, STATE_DIR, UserError, ask, askSecret, c, capture, confirm, ensureDir, homeDir, isLinux, isMac, isWindows, log, readSettings, run, writeSettings } from './util.mjs';
+import { REPO_ROOT, STATE_DIR, UserError, ask, askSecret, c, capture, confirm, ensureDir, homeDir, isLinux, isMac, isWindows, lanAddresses, log, readSettings, run, writeSettings } from './util.mjs';
 
 const SCRIPT = path.join(REPO_ROOT, 'scripts', 'mingle.mjs');
 const DEFAULT_KEEP = 14;
@@ -551,15 +551,117 @@ export function billingStatus() {
 
 // ------------------------------------------------------------------ PowerPoint
 
-/** host:port the running app container is published on, from Docker itself, or undefined. */
-function publishedAppAddress() {
+/** Where Docker publishes the running app container: { host, port } with the raw bind address, or undefined. */
+export function publishedApp() {
   const cmd = composeCommand();
   if (!cmd) return undefined;
   const r = capture(cmd[0], [...cmd[1], ...composeArgs(['port', 'app', '3000'])], { env: { ...process.env, MINGLE_LIVEKIT_CONFIG: LIVEKIT_CONFIG_REL }, timeout: 15000 });
-  const m = r.code === 0 ? r.stdout.trim().split('\n')[0].match(/^(.*):(\d+)$/) : null;
-  if (!m) return undefined;
-  const host = m[1] === '0.0.0.0' || m[1] === '::' || m[1] === '[::]' || m[1] === '' ? 'localhost' : m[1];
-  return `${host}:${m[2]}`;
+  return r.code === 0 ? parsePublished(r.stdout) : undefined;
+}
+
+/** Parse `docker compose port app 3000` output ("0.0.0.0:3000", "[::]:3000", "127.0.0.1:3001"). Pure. */
+export function parsePublished(text) {
+  const m = String(text ?? '').trim().split('\n')[0].match(/^(.*):(\d+)$/);
+  return m ? { host: m[1].replace(/^\[|\]$/g, ''), port: Number(m[2]) } : undefined;
+}
+
+const anyAddress = (h) => h === '0.0.0.0' || h === '::' || h === '';
+
+/** host:port the running app container is published on, from Docker itself, or undefined. */
+function publishedAppAddress() {
+  const app = publishedApp();
+  if (!app) return undefined;
+  return `${anyAddress(app.host) ? 'localhost' : app.host}:${app.port}`;
+}
+
+/** The app port the generated cloudflared config sends the main hostname to. Pure. */
+export function tunnelOriginPort(yamlText) {
+  const m = String(yamlText ?? '').match(/^\s*service:\s*https?:\/\/[^\s:]+:(\d+)\s*$/m);
+  return m ? Number(m[1]) : undefined;
+}
+
+/** How many cloudflared tunnels and `mingle up` processes are running (undefined where we can't tell). */
+export function countProcesses(psText) {
+  const lines = String(psText ?? '').split('\n');
+  return {
+    tunnels: lines.filter((l) => /cloudflared\S*\s.*\btunnel\b.*\brun\b/.test(l) && /cloudflared\.yml/.test(l)).length,
+    ups: lines.filter((l) => /scripts[\\/]mingle\.mjs\s+(up|start)\b/.test(l)).length,
+  };
+}
+
+/**
+ * Why Mingle might only work on this machine. Pure, for tests. Returns a list of { text, fix }.
+ *   mode          internet | lan | localhost (what Mingle should be)
+ *   preferredPort the port Mingle normally uses (MINGLE_PORT, else 3000)
+ *   app           { host, port } Docker publishes the app on, or undefined when it isn't running
+ *   tunnel        true when a Cloudflare tunnel is set up;  tunnelPort: the port its config points at
+ *   tunnels, ups  running cloudflared / `mingle up` process counts (undefined: unknown)
+ *   localOk, lanOk, publicOk  probe results (undefined: not tried)
+ */
+export function exposureProblems({ mode = 'internet', preferredPort = 3000, app, tunnel, tunnelPort, tunnels, ups, localOk, lanOk, lanIp, publicOk, publicUrl }) {
+  const out = [];
+  const add = (text, fix) => out.push({ text, fix });
+  if (!app) return out;
+  if (mode !== 'localhost' && (app.host === '127.0.0.1' || app.host === '::1')) {
+    add(`Mingle should be reachable over the ${mode === 'lan' ? 'LAN' : 'internet'}, but Docker only publishes it on ${app.host} (this machine).`, `${SELF_CMD} restart --${mode}`);
+  }
+  if (app.port !== Number(preferredPort)) {
+    add(
+      `Mingle is on port ${app.port}, not its usual ${preferredPort} (something else held ${preferredPort} when it started). Other devices and old links using :${preferredPort} won't reach it.`,
+      `free port ${preferredPort} (${isWindows ? `netstat -ano | findstr :${preferredPort}` : `lsof -nP -iTCP:${preferredPort} -sTCP:LISTEN`} shows who has it), then: ${SELF_CMD} restart`,
+    );
+  }
+  if (tunnel) {
+    if (tunnels === 0) add('The Cloudflare tunnel is set up but cloudflared is not running, so the public address cannot reach Mingle.', `${SELF_CMD} restart`);
+    if (tunnels > 1) add(`${tunnels} copies of the Cloudflare tunnel are running. Older ones may still point at an old port, so the public address fails some or all of the time.`, `${SELF_CMD} down, then ${SELF_CMD} up -d (or ${SELF_CMD} restart if auto-start is installed)`);
+    if (tunnelPort && tunnelPort !== app.port) add(`The tunnel sends visitors to port ${tunnelPort}, but Mingle is on port ${app.port}.`, `${SELF_CMD} restart`);
+  }
+  if (ups > 1) add(`${ups} copies of "mingle up" are running (perhaps auto-start plus one in a Terminal window). They fight over ports and the tunnel.`, `close the extra Terminal window (Ctrl+C), then: ${SELF_CMD} restart`);
+  if (localOk && lanOk === false && mode !== 'localhost') {
+    add(
+      `Mingle answers on this machine but not on its LAN address ${lanIp}:${app.port}.`,
+      isMac ? 'allow incoming connections for Docker in System Settings → Network → Firewall (or turn the firewall off to test)' : isWindows ? 'allow Docker Desktop through Windows Defender Firewall' : 'check the firewall (sudo ufw status)',
+    );
+  }
+  if (localOk && publicOk === false && publicUrl && !out.length) add(`Mingle answers on this machine but not at ${publicUrl}.`, `check the tunnel log (.mingle/logs/cloudflared.log), then: ${SELF_CMD} restart`);
+  return out;
+}
+const SELF_CMD = isWindows ? '.\\mingle' : './mingle';
+
+async function probe(url, fetchImpl = fetch) {
+  try {
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(8000), redirect: 'manual' });
+    return res.ok || (res.status >= 300 && res.status < 400);
+  } catch {
+    return false;
+  }
+}
+
+/** Look at the running Mingle from every side (this machine, LAN, tunnel) and explain any mismatch. */
+export async function exposureCheck(s = readSettings()) {
+  const app = publishedApp();
+  if (!app) return { app, problems: [], localOk: undefined };
+  const mode = s.MINGLE_MODE ?? 'internet';
+  const lanIp = s.MINGLE_LAN_IP ?? lanAddresses()[0];
+  const localHost = anyAddress(app.host) ? '127.0.0.1' : app.host;
+  const localOk = await probe(`http://${localHost}:${app.port}/readyz`);
+  const lanOk = mode !== 'localhost' && lanIp && anyAddress(app.host) ? await probe(`http://${lanIp}:${app.port}/readyz`) : undefined;
+  const tunnel = Boolean(s.MINGLE_TUNNEL_ID && s.MINGLE_HOSTNAME);
+  const publicUrl = s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : s.MINGLE_PUBLIC_URL?.startsWith('https://') ? s.MINGLE_PUBLIC_URL : undefined;
+  const publicOk = publicUrl ? await probe(`${publicUrl}/readyz`) : undefined;
+  let tunnelPort;
+  try {
+    tunnelPort = tunnelOriginPort(fs.readFileSync(path.join(STATE_DIR, 'cloudflared.yml'), 'utf8'));
+  } catch {
+    /* no tunnel config yet */
+  }
+  let counts = {};
+  if (!isWindows) {
+    const ps = capture('ps', ['-A', '-o', 'command=']);
+    if (ps.code === 0) counts = countProcesses(ps.stdout);
+  }
+  const problems = exposureProblems({ mode, preferredPort: Number(s.MINGLE_PORT ?? 3000), app, tunnel, tunnelPort, ...counts, localOk, lanOk, lanIp, publicOk, publicUrl });
+  return { app, problems, localOk, lanOk, lanIp, publicOk, publicUrl };
 }
 
 /**
@@ -595,7 +697,10 @@ export async function officeCheck(s = readSettings(), fetchImpl = fetch, publish
 
 export async function health(flags) {
   const s = readSettings();
-  const urls = [...new Set([`http://localhost:${s.MINGLE_PORT ?? 3000}`, s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : s.MINGLE_PUBLIC_URL].filter(Boolean))];
+  // Ask Docker where the app really is: it may have moved off its usual port.
+  const app = publishedApp();
+  const localPort = app?.port ?? s.MINGLE_PORT ?? 3000;
+  const urls = [...new Set([`http://localhost:${localPort}`, s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : s.MINGLE_PUBLIC_URL].filter(Boolean))];
   let ok = true;
   for (const base of urls) {
     try {
@@ -610,6 +715,12 @@ export async function health(flags) {
       ok = false;
       log.warn(`${base} is not reachable: ${err.cause?.code ?? err.message}`);
     }
+  }
+  const exposure = await exposureCheck(s);
+  if (exposure.lanOk) log.ok(`http://${exposure.lanIp}:${exposure.app.port} is up (other devices on your network)`);
+  for (const p of exposure.problems) {
+    ok = false;
+    log.warn(`${p.text}\n    Fix: ${p.fix}`);
   }
   if (!ok && flags.alert) await alert(s.ALERT_WEBHOOK_URL, 'Mingle is down', urls.join(', '));
   const office = await officeCheck(s);

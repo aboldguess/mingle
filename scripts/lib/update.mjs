@@ -195,8 +195,14 @@ async function finish() {
   }
   log.step('Switching over to the new version (a few seconds of downtime; database updates run as it starts)…');
   const code = await stack.restart({ ...keep, build: false });
-  if (code === 0) log.ok(`Now running version ${short(git(['rev-parse', 'HEAD']).stdout)}. Check it with: ${SELF} health`);
-  return code;
+  if (code !== 0) return code;
+  log.ok(`Now running version ${short(git(['rev-parse', 'HEAD']).stdout)}. Check it with: ${SELF} health`);
+  if (!serviceInstalled()) {
+    // Make sure it came back the way it was: same port, same reach (LAN, tunnel).
+    const { exposureCheck } = await import('./ops.mjs');
+    for (const p of (await exposureCheck()).problems) log.warn(`${p.text}\n    Fix: ${p.fix}`);
+  }
+  return 0;
 }
 
 /** mingle rollback: go back to the version before the last update. */
