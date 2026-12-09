@@ -132,18 +132,33 @@ export async function isUdpPortFree(port, host) {
  * Starting at `start`, return the first port that is free on every host in `hosts`
  * (and not in `taken`). `ownPorts` are ports already held by our own stack, so they count as free.
  */
-export async function findFreePort(start, { hosts = ['0.0.0.0'], udp = false, taken = new Set(), ownPorts = new Set(), maxTries = 100 } = {}) {
+export async function findFreePort(
+  start,
+  { hosts = ['0.0.0.0'], udp = false, taken = new Set(), ownPorts = new Set(), maxTries = 100, settleMs = 0, onWait, probe } = {},
+) {
+  const freeOn = async (port) => {
+    for (const host of hosts) {
+      if (probe) {
+        if (!(await probe(port, host))) return false;
+      } else if (!(await isPortFree(port, host)) || (udp && !(await isUdpPortFree(port, host)))) return false;
+    }
+    return true;
+  };
   for (let port = start; port < start + maxTries && port <= 65535; port++) {
     if (taken.has(port)) continue;
     if (ownPorts.has(port)) return port;
-    let free = true;
-    for (const host of hosts) {
-      if (!(await isPortFree(port, host)) || (udp && !(await isUdpPortFree(port, host)))) {
-        free = false;
-        break;
+    if (await freeOn(port)) return port;
+    // The preferred port is often only busy for a few seconds after our own containers stopped
+    // (Docker Desktop lets go of it late). Moving would silently break the tunnel, LAN links and
+    // bookmarks, so give it a moment first.
+    if (port === start && settleMs > 0) {
+      onWait?.(port, settleMs);
+      const deadline = Date.now() + settleMs;
+      while (Date.now() < deadline) {
+        await sleep(Math.min(1000, settleMs));
+        if (await freeOn(port)) return port;
       }
     }
-    if (free) return port;
   }
   throw new UserError(`No free port found between ${start} and ${start + maxTries - 1}.`);
 }

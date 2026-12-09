@@ -204,7 +204,14 @@ From the mingle folder on the server:
    your data in the `pgdata` volume carries over. If Mingle wasn't running, it just tells you to
    `mingle up`.
 
-Then check it with `./mingle health`. Options: `--no-backup` skips step 3, and `--rebuild` rebuilds and
+Then check it with `./mingle health`. Besides "is it up", it looks at Mingle from every side and
+says plainly when it only works on this machine: the app moved off its usual port (something else
+grabbed 3000, so LAN links and bookmarks to `:3000` stop working), Docker publishes it on
+`127.0.0.1` only, the tunnel points at a different port or isn't running, two copies of the tunnel or
+of `mingle up` are running (auto-start plus one in a Terminal window), or the LAN address is blocked
+by the firewall. Each comes with the command that fixes it. `./mingle doctor` runs the same checks.
+
+Options: `--no-backup` skips step 3, and `--rebuild` rebuilds and
 restarts even when there's nothing new (handy after a failed build).
 
 **Going back.** `./mingle rollback` returns the code to the version before the last update, rebuilds
@@ -228,7 +235,7 @@ Updating during a live event drops everyone for a few seconds, so pick a quiet m
 
 | Option | What it does |
 | --- | --- |
-| `--port 4000` | Preferred port (default 3000, or `MINGLE_PORT` in settings). If it is taken, the next free port is used and printed. Postgres and LiveKit's ports move the same way. |
+| `--port 4000` | Preferred port (default 3000, or `MINGLE_PORT` in settings). If it is taken, Mingle first waits up to 20 seconds (Docker can be slow to let go of a port after a restart), then uses the next free port and says so. Postgres and LiveKit's ports move the same way. `--port-wait 0` skips the wait. |
 | *(no option)* / `--internet` | Listen on every network interface, ready for router port forwarding or a tunnel. This is the default. |
 | `--lan` | Listen on your local network address only (choose one with `--lan-ip 192.168.1.20`). |
 | `--localhost` | Only this machine can connect. Good with a Cloudflare tunnel and LiveKit Cloud, since nothing is exposed directly. |

@@ -107,6 +107,9 @@ async function doctor() {
   // Flagged, but not a failure: Mingle works without email (links go to the log).
   const email = await ops.emailCheck(s);
   log[email.ok ? 'ok' : 'warn'](email.text);
+  const exposure = await ops.exposureCheck(s);
+  if (exposure.app) log.info(`Mingle is running on port ${exposure.app.port} (published on ${exposure.app.host || 'all addresses'})`);
+  for (const p of exposure.problems) check(false, p.text, p.fix);
   log.info(`Tunnel: ${s.MINGLE_HOSTNAME ? `https://${s.MINGLE_HOSTNAME}` : 'none'}   Settings: ${fs.existsSync(SETTINGS_FILE) ? SETTINGS_FILE : 'defaults'}`);
   return ok ? 0 : 1;
 }

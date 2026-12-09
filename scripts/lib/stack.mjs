@@ -145,21 +145,24 @@ export async function waitForDocker(timeoutSec) {
 }
 
 /** Work out ports, URLs and the generated LiveKit config. Pure except for port probing. */
-export async function planStack(flags, settings, { ownPorts = new Set(), lanIps = lanAddresses() } = {}) {
+export async function planStack(flags, settings, { ownPorts = new Set(), lanIps = lanAddresses(), settleMs = 0, probe } = {}) {
   const mode = resolveMode(flags, settings);
   const lanIp = flags.lanIp ?? settings.MINGLE_LAN_IP ?? lanIps[0];
-  const { bind, probe, local } = bindFor(mode, lanIp);
+  const { bind, probe: probeHosts, local } = bindFor(mode, lanIp);
   const externalLivekit = (settings.MINGLE_LIVEKIT ?? 'local') === 'external';
   const taken = new Set();
   const pick = async (start, opts = {}) => {
-    const p = await findFreePort(Number(start), { hosts: opts.hosts ?? probe, udp: opts.udp, taken, ownPorts });
+    const p = await findFreePort(Number(start), { hosts: opts.hosts ?? probeHosts, udp: opts.udp, taken, ownPorts, settleMs: opts.settleMs, onWait: opts.onWait, probe });
     taken.add(p);
     return p;
   };
 
   const wanted = Number(flags.port ?? settings.MINGLE_PORT ?? DEFAULTS.port);
   if (!Number.isInteger(wanted) || wanted < 1 || wanted > 65535) throw new UserError(`Invalid port "${flags.port}".`);
-  const port = await pick(wanted);
+  const port = await pick(wanted, {
+    settleMs,
+    onWait: (p, ms) => log.info(`Port ${p} is still busy (Docker can take a few seconds to let go of it). Waiting up to ${Math.round(ms / 1000)}s before moving…`),
+  });
   const dbPort = await pick(settings.MINGLE_DB_PORT ?? DEFAULTS.dbPort, { hosts: ['127.0.0.1'] });
   let livekitPort, tcpPort, udpPort;
   if (!externalLivekit) {
@@ -452,7 +455,10 @@ export async function up(flags) {
   // A quick tunnel's URL is only known once cloudflared is running, and the app needs it at start.
   const children = [];
   let quick = null;
-  const plan0 = await planStack({ ...flags, tunnel: flags.quickTunnel ? false : flags.tunnel }, settings, { ownPorts: ownPublishedPorts(compose) });
+  const plan0 = await planStack({ ...flags, tunnel: flags.quickTunnel ? false : flags.tunnel }, settings, {
+    ownPorts: ownPublishedPorts(compose),
+    settleMs: Number(flags.portWait ?? 20) * 1000,
+  });
   if (flags.quickTunnel) {
     quick = await startQuickTunnel({ plan: plan0, logDir: ensureDir(path.join(STATE_DIR, 'logs')) });
     children.push(...quick.children);
@@ -465,7 +471,12 @@ export async function up(flags) {
       )
     : plan0;
 
-  if (plan.portMoved) log.warn(`Port ${plan.wanted} is in use, so Mingle will use ${plan.port}.`);
+  if (plan.portMoved) {
+    log.warn(
+      `Port ${plan.wanted} is in use by another program, so Mingle will use ${plan.port}. Links and bookmarks to :${plan.wanted} (and other devices on your network) must use :${plan.port} now.\n` +
+        `  To see what holds ${plan.wanted}: ${isWindows ? `netstat -ano | findstr :${plan.wanted}` : `lsof -nP -iTCP:${plan.wanted} -sTCP:LISTEN`}   Then free it and run: ${SELF} restart`,
+    );
+  }
   for (const w of plan.warnings) log.warn(w);
 
   if (!plan.externalLivekit) {
