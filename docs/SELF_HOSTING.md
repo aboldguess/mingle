@@ -179,6 +179,51 @@ at once for more. Watch `./mingle logs` and Activity Monitor on the Mac mini whi
 Hosts see reports in the People panel during an event and can ban from there. Banned people are
 refused if they rejoin that event; signed-in people by account, guests by a cookie in their browser.
 
+## Updating Mingle
+
+From the mingle folder on the server:
+
+| | macOS / Linux | Windows (PowerShell) |
+| --- | --- | --- |
+| Update to the latest | `./mingle update` | `.\mingle update` |
+| Undo the last update | `./mingle rollback` | `.\mingle rollback` |
+
+`mingle update` does the safe thing in order, and stops before changing anything if a step fails:
+
+1. **Checks the folder.** If files in it were edited by hand, it stops and lists them, so an update
+   never overwrites your changes (`git stash` keeps them aside). Your settings in `.mingle/` are
+   never touched.
+2. **Checks GitHub.** If there's nothing new it says so and stops. Otherwise it lists what's coming.
+3. **Backs up the database** (when Mingle is running) into `.mingle/backups`, like `mingle backup`.
+4. **Pulls the new code** (`git pull --ff-only`) and remembers the version it came from.
+5. **Builds the new version while the old one keeps running.** If the build fails, nothing else
+   changes and people stay on the old version.
+6. **Switches over** with a few seconds of downtime, keeping the same port, network setting
+   (`--localhost`/`--lan`) and tunnel. With auto-start installed it restarts through launchd,
+   systemd or the Windows Startup script. Database changes (migrations) run as the app starts, and
+   your data in the `pgdata` volume carries over. If Mingle wasn't running, it just tells you to
+   `mingle up`.
+
+Then check it with `./mingle health`. Options: `--no-backup` skips step 3, and `--rebuild` rebuilds and
+restarts even when there's nothing new (handy after a failed build).
+
+**Going back.** `./mingle rollback` returns the code to the version before the last update, rebuilds
+and restarts. Your data is left as it is. Database changes are designed to work with the older
+version too; if it still misbehaves, put back the backup taken just before the update:
+`./mingle backup list`, then `./mingle restore <file>` (it takes a safety backup first). Run
+`./mingle update` again whenever you're ready to move forward.
+
+**Doing it by hand** (or if the folder was downloaded as a zip rather than cloned, `mingle update`
+explains how to switch to a git clone):
+
+```bash
+./mingle backup
+git pull
+./mingle restart --build      # or: ./mingle up
+```
+
+Updating during a live event drops everyone for a few seconds, so pick a quiet moment.
+
 ## `mingle up` options
 
 | Option | What it does |
@@ -194,7 +239,7 @@ refused if they rejoin that event; signed-in people by account, guests by a cook
 | `--no-build` | Start without rebuilding the image. |
 | `--no-office` | Skip PowerPoint support: the `office` container (LibreOffice in a ready-made Gotenberg image, about 1 GB) isn't downloaded or started. PDF slides still work. Remembered in `.mingle/settings.env`; `--office` turns it back on. |
 
-Other commands: `mingle down`, `mingle status`, `mingle logs`, `mingle doctor`,
+Other commands: `mingle down`, `mingle status`, `mingle logs`, `mingle doctor`, `mingle update`, `mingle rollback`,
 `mingle service install|uninstall|status`, `mingle livekit cloud|local`, and the Cloudflare commands
 in [CLOUDFLARE.md](CLOUDFLARE.md).
 
@@ -210,7 +255,7 @@ in [CLOUDFLARE.md](CLOUDFLARE.md).
   your secret key (test mode first), creates the webhook in Stripe for your public address, and saves
   both. Prices need no Stripe setup; see [PRICING.md](PRICING.md).
 - **Data** lives in the `pgdata` Docker volume and survives `mingle down` and upgrades.
-- **Upgrading:** `git pull && ./mingle up` rebuilds the image.
+- **Upgrading:** `./mingle update`, see [Updating Mingle](#updating-mingle).
 - **PowerPoint uploads** are converted by the `office` container (LibreOffice inside the ready-made
   `gotenberg/gotenberg:8` image; it has no published ports, only the app talks to it). It's on by
   default and pulled like Postgres and LiveKit, so building Mingle downloads nothing for it.

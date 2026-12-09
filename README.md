@@ -85,6 +85,21 @@ Run them from the mingle folder and keep the `./`. Step-by-step Mac guide for be
 [docs/MAC_SETUP.md](docs/MAC_SETUP.md). More: [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and
 [docs/CLOUDFLARE.md](docs/CLOUDFLARE.md).
 
+### Updating the server
+
+One command gets the latest Mingle onto a running server, on macOS, Linux or Windows. Run it from the
+mingle folder:
+
+```bash
+./mingle update        # Windows PowerShell: .\mingle update
+```
+
+It backs up the database first, pulls the new code, builds the new version while the old one keeps
+serving, then switches over with a few seconds of downtime (database changes apply as the app
+starts). Your port, network setting, tunnel and auto-start service all stay as they were. If the new
+version misbehaves, `./mingle rollback` puts the previous one back. Details and the manual way:
+[docs/SELF_HOSTING.md#updating-mingle](docs/SELF_HOSTING.md#updating-mingle).
+
 Sending real email (sign-up confirmations, password resets, sign-in links) with Gmail or your own
 domain, step by step: [docs/EMAIL_SETUP.md](docs/EMAIL_SETUP.md). Until then the app says the link is
 in the server log, and `./mingle email links` shows it.

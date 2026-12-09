@@ -154,11 +154,16 @@ To switch on real email (about 10 minutes with a Gmail account), follow
 
 ## Updating later
 
+Open Terminal and run these two lines. The second one backs up your data, fetches the latest
+Mingle, builds it while the current version keeps running, then switches over:
+
 ```bash
 cd ~/mingle
-git pull
-./mingle up
+./mingle update
 ```
+
+If something looks wrong afterwards, `./mingle rollback` goes back to the version you had. More in
+[SELF_HOSTING.md](SELF_HOSTING.md#updating-mingle).
 
 ---
 
@@ -214,7 +219,7 @@ Nothing is built or downloaded from Alpine's package servers for it any more. To
    ./mingle up --office
    ```
 
-2. Otherwise just run `git pull` and `./mingle up` again.
+2. Otherwise just run `./mingle update` (or `git pull` and `./mingle up`).
 
 3. Check it with `./mingle doctor`: it says `PowerPoint uploads: working` when the converter is up.
    If it says the office image couldn't be downloaded, wait a few minutes and run `./mingle up` again.

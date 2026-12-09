@@ -31,6 +31,12 @@ ${c.bold('Run')}
   mingle logs [--tail n]         Follow the logs
   mingle doctor                  Check this machine is ready
 
+${c.bold('Update')}
+  mingle update                  Get the latest Mingle: backs up the database, pulls the code, builds
+                                 the new version while the old one runs, then switches over
+      --no-backup                Skip the backup first        --rebuild   Rebuild even if up to date
+  mingle rollback [--yes]        Go back to the version before the last update
+
 ${c.bold('Cloudflare Zero Trust')}
   mingle tunnel setup            Guided: sign in, pick a hostname, create the tunnel and DNS, optional Access
       --hostname <host> --video cloud|local --rtc-hostname <host> --name <tunnel> --overwrite-dns --access
@@ -68,7 +74,7 @@ ${c.bold('Start automatically')}
 Settings live in .mingle/settings.env (git-ignored).
 `;
 
-const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'office', 'overwrite-dns', 'access', 'delete', 'follow', 'restart', 'help'];
+const BOOLEANS = ['yes', 'alert', 'localhost', 'lan', 'internet', 'detach', 'quick-tunnel', 'tunnel', 'build', 'office', 'overwrite-dns', 'access', 'delete', 'follow', 'restart', 'help', 'backup', 'rebuild', 'finish'];
 
 async function doctor() {
   let ok = true;
@@ -132,6 +138,11 @@ async function main(argv) {
       return (await stack()).logs(flags);
     case 'doctor':
       return doctor();
+    case 'update':
+    case 'upgrade':
+      return (await import('./lib/update.mjs')).update(flags);
+    case 'rollback':
+      return (await import('./lib/update.mjs')).rollback(flags);
     case 'health':
       return (await ops()).health(flags);
     case 'backup': {

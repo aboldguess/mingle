@@ -162,6 +162,14 @@ export async function serviceUninstall() {
   return 0;
 }
 
+/** True when `mingle service install` has set up auto-start on this machine. */
+export function serviceInstalled() {
+  if (isMac) return fs.existsSync(macPlistPath());
+  if (isLinux) return fs.existsSync('/etc/systemd/system/mingle.service');
+  if (isWindows) return fs.existsSync(path.join(winStartupDir(), 'Mingle.cmd'));
+  return false;
+}
+
 /**
  * Restart Mingle through auto-start, if it is installed, so it rereads .mingle/settings.env.
  * Returns false when auto-start is not installed (the caller restarts it directly).

@@ -314,3 +314,26 @@ test('email check: not set up, set up but not restarted, and working', async () 
   assert.match(emailHint('Invalid login: 535-5.7.8 Username and Password not accepted'), /App Password/);
   assert.match(emailHint('connect ETIMEDOUT 1.2.3.4:465'), /465\/587/);
 });
+
+test('update plan: refuses unsafe checkouts, pulls only when behind', async () => {
+  const { updatePlan } = await import('../lib/update.mjs');
+  const ok = { isRepo: true, branch: 'main', upstream: 'origin/main' };
+  assert.equal(updatePlan({ isRepo: false }).action, 'error');
+  assert.match(updatePlan({ isRepo: false }).message, /git clone/);
+  assert.equal(updatePlan({ ...ok, branch: 'HEAD' }).action, 'error');
+  assert.equal(updatePlan({ ...ok, upstream: null }).action, 'error');
+  const dirty = updatePlan({ ...ok, dirty: ['docker-compose.yml'], behind: 3 });
+  assert.equal(dirty.action, 'error');
+  assert.match(dirty.message, /docker-compose\.yml[\s\S]*git stash/);
+  assert.equal(updatePlan({ ...ok, ahead: 1, behind: 2 }).action, 'error');
+  assert.equal(updatePlan({ ...ok }).action, 'current');
+  assert.equal(updatePlan({ ...ok, behind: 4 }).action, 'pull');
+});
+
+test('update keeps the running port and exposure', async () => {
+  const { exposureFlags } = await import('../lib/update.mjs');
+  assert.deepEqual(exposureFlags([{ URL: '0.0.0.0', TargetPort: 3000, PublishedPort: 3001 }]), { port: '3001' });
+  assert.deepEqual(exposureFlags([{ URL: '127.0.0.1', TargetPort: 3000, PublishedPort: 3000 }]), { port: '3000', localhost: true });
+  assert.deepEqual(exposureFlags([{ URL: '192.168.1.9', TargetPort: 3000, PublishedPort: 3000 }]), { port: '3000', lan: true, lanIp: '192.168.1.9' });
+  assert.deepEqual(exposureFlags([]), {});
+});

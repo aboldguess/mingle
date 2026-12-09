@@ -18,13 +18,13 @@ function compose() {
 }
 
 /** Environment compose needs to parse docker-compose.yml outside of `mingle up`. */
-function composeEnv() {
+export function composeEnv() {
   const settings = readSettings();
   const passthrough = Object.fromEntries(Object.entries(settings).filter(([k]) => !k.startsWith('MINGLE_')));
   return { ...process.env, ...passthrough, MINGLE_LIVEKIT_CONFIG: LIVEKIT_CONFIG_REL };
 }
 
-function isRunning(service) {
+export function isRunning(service) {
   const [cmd, pre] = compose();
   const r = capture(cmd, [...pre, ...composeArgs(['ps', '--status', 'running', '--services'])], { env: composeEnv() });
   return r.code === 0 && r.stdout.split(/\s+/).includes(service);
