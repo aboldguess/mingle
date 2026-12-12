@@ -9,6 +9,8 @@ export interface PlayerState {
   z: number;
   yaw: number;
   pitch: number;
+  /** Sitting on a chair (the position is the seat). */
+  sit?: boolean;
 }
 
 /** Typing somewhere (a text box), as opposed to a focused checkbox or button, which shouldn't swallow keys. */
@@ -36,6 +38,8 @@ export interface WorldEvents {
   onLocalHit?: (ownerId: string) => void;
   /** Tried to fire somewhere confetti isn't allowed (outside the lobby). */
   onBlockedFire?: () => void;
+  /** Sat down on a seat (its index in venue.seats), stood up (null), or tried a seat someone's in ('taken'). */
+  onSeat?: (seat: number | null | 'taken') => void;
 }
 
 interface Remote {
@@ -58,6 +62,10 @@ interface Projectile {
 }
 
 const EYE = 1.55;
+/** Eye height sitting down. */
+const SEATED_EYE = 1.15;
+/** How far away you can pick a chair to sit on. */
+const SIT_REACH = 9;
 const RADIUS = 0.35;
 const STEP_UP = 0.62;
 const GRAVITY = 20;
@@ -128,6 +136,8 @@ export class World {
     this._advancedTouch = on;
     if (!on) this.pitch = 0;
   }
+  /** The seat we're sitting on (an index into venue.seats), or null when standing. */
+  seated: number | null = null;
   /** Scroll-wheel zoom, like a scope: 1 = normal, up to MAX_ZOOM. The view eases towards it. */
   zoom = 1;
   private shownZoom = 1;
@@ -267,11 +277,20 @@ export class World {
     };
     const onMouseDown = (e: MouseEvent) => {
       if (this.touchMode) return; // taps fire from the touch layer; phones have no pointer lock
+      if (e.button === 2 && this.inputEnabled && (this.isLocked || e.target === canvas)) {
+        // Right-click: sit on the chair under the crosshair (or the cursor), or stand up.
+        if (this.seated !== null) this.stand();
+        else this.sitAtScreen(this.isLocked ? null : { x: e.clientX, y: e.clientY });
+        return;
+      }
       if (!this.isLocked) {
         if (e.target === canvas && this.inputEnabled) void this.lock();
         return;
       }
       if (e.button === 0) this.fire();
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (e.target === canvas || this.isLocked) e.preventDefault();
     };
     const onLockChange = () => {
       if (!this.isLocked) this.keys.clear();
@@ -282,6 +301,7 @@ export class World {
     window.addEventListener('blur', onBlur);
     document.addEventListener('mousemove', onMouseMove);
     document.addEventListener('mousedown', onMouseDown);
+    document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('pointerlockchange', onLockChange);
     document.addEventListener('wheel', onWheel, { passive: false });
     this.unbindInput = () => {
@@ -291,6 +311,7 @@ export class World {
       window.removeEventListener('blur', onBlur);
       document.removeEventListener('mousemove', onMouseMove);
       document.removeEventListener('mousedown', onMouseDown);
+      document.removeEventListener('contextmenu', onContextMenu);
       document.removeEventListener('pointerlockchange', onLockChange);
       if (this.isLocked) document.exitPointerLock();
     };
@@ -373,6 +394,7 @@ export class World {
     const r = this.remotes.get(id);
     if (!r) return;
     r.target = s;
+    r.avatar.setSeated(Boolean(s.sit));
     if (!r.hasState) {
       r.hasState = true;
       r.pos.set(s.x, s.y, s.z);
@@ -587,16 +609,27 @@ export class World {
     // Arrow keys turn too, for people who prefer not to capture the mouse.
     if (k.has('ArrowLeft')) this.yaw += 2.2 * dt;
     if (k.has('ArrowRight')) this.yaw -= 2.2 * dt;
-    // The touch stick: forward/back always; sideways turns (simple) or strafes (advanced).
-    const st = this.inputEnabled ? this.stick : { x: 0, y: 0 };
-    const stickStrafe = this._advancedTouch ? st.x : 0;
-    if (!this._advancedTouch) this.yaw -= st.x * Math.abs(st.x) * 2.4 * dt;
     // The look stick turns, and tilts the view up and down. With simple controls the view
     // drifts back to level once you let go, so nobody ends up staring at the floor.
     const ls = this.inputEnabled ? this.lookStick : { x: 0, y: 0 };
     this.yaw -= ls.x * Math.abs(ls.x) * 2.6 * dt;
     if (ls.y) this.pitch = THREE.MathUtils.clamp(this.pitch + ls.y * Math.abs(ls.y) * 1.6 * dt, -1.2, 1.2);
     else if (this.touchMode && !this._advancedTouch && this.pitch) this.pitch = Math.abs(this.pitch) < 0.002 ? 0 : this.pitch * Math.max(0, 1 - 4 * dt);
+    if (this.seated !== null) {
+      // Any walking input stands you up; looking around (mouse, left/right arrows) doesn't.
+      const st = this.inputEnabled ? this.stick : { x: 0, y: 0 };
+      const moving = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'Space'].some((c) => k.has(c)) || Math.abs(st.y) > 0.35 || (this._advancedTouch && Math.abs(st.x) > 0.35);
+      if (moving) this.stand();
+      else {
+        if (!this._advancedTouch) this.yaw -= st.x * Math.abs(st.x) * 2.4 * dt;
+        this.updateCamera(dt, SEATED_EYE);
+        return;
+      }
+    }
+    // The touch stick: forward/back always; sideways turns (simple) or strafes (advanced).
+    const st = this.inputEnabled ? this.stick : { x: 0, y: 0 };
+    const stickStrafe = this._advancedTouch ? st.x : 0;
+    if (!this._advancedTouch) this.yaw -= st.x * Math.abs(st.x) * 2.4 * dt;
     const keyFwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const keyStrafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
     const fwd = THREE.MathUtils.clamp(keyFwd + st.y, -1, 1);
@@ -651,8 +684,12 @@ export class World {
       this.pos.set(s.x, 0, s.z);
     }
 
+    this.updateCamera(dt, EYE);
+  }
+
+  private updateCamera(dt: number, eyeHeight: number) {
     // Camera.
-    const eye = new THREE.Vector3(this.pos.x, this.pos.y + EYE, this.pos.z);
+    const eye = new THREE.Vector3(this.pos.x, this.pos.y + eyeHeight, this.pos.z);
     this.camera.rotation.set(this.pitch, this.yaw, 0, 'YXZ');
     if (this.thirdPerson) {
       const back = new THREE.Vector3(0, 0, 1).applyEuler(this.camera.rotation);
@@ -671,7 +708,7 @@ export class World {
     const a = this.localAvatar;
     a.root.visible = this.thirdPerson;
     a.root.position.copy(this.pos);
-    a.update(dt, Math.hypot(this.vel.x, this.vel.z), this.pitch, this.yaw);
+    a.update(dt, this.seated !== null ? 0 : Math.hypot(this.vel.x, this.vel.z), this.pitch, this.yaw);
 
     const zone = this.venue.zoneAt(this.pos.x, this.pos.z, this.pos.y);
     if (zone !== this.zone) {
@@ -685,8 +722,9 @@ export class World {
   private maybeSendState() {
     const now = performance.now();
     const s: PlayerState = { x: round(this.pos.x), y: round(this.pos.y), z: round(this.pos.z), yaw: round(this.yaw), pitch: round(this.pitch) };
+    if (this.seated !== null) s.sit = true;
     const prev = this.lastSent.s;
-    const changed = !prev || prev.x !== s.x || prev.y !== s.y || prev.z !== s.z || Math.abs(prev.yaw - s.yaw) > 0.01 || Math.abs(prev.pitch - s.pitch) > 0.02;
+    const changed = !prev || prev.x !== s.x || prev.y !== s.y || prev.z !== s.z || prev.sit !== s.sit || Math.abs(prev.yaw - s.yaw) > 0.01 || Math.abs(prev.pitch - s.pitch) > 0.02;
     const interval = changed ? 80 : 1000;
     if (now - this.lastSent.t < interval) return;
     this.lastSent = { t: now, s };
@@ -697,6 +735,11 @@ export class World {
   teleport(x: number, z: number, yaw?: number) {
     const y = groundAt(this.solid, x, z, 5, RADIUS, STEP_UP);
     if (blocked(this.solid, x, z, y, RADIUS, STEP_UP)) return false;
+    if (this.seated !== null) {
+      this.seated = null;
+      this.localAvatar.setSeated(false);
+      this.events.onSeat?.(null);
+    }
     this.pos.set(x, y, z);
     this.vel.set(0, 0, 0);
     if (yaw !== undefined) this.yaw = yaw;
@@ -779,7 +822,127 @@ export class World {
   }
 
   get localState(): PlayerState {
-    return { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, pitch: this.pitch };
+    return { x: this.pos.x, y: this.pos.y, z: this.pos.z, yaw: this.yaw, pitch: this.pitch, ...(this.seated !== null ? { sit: true } : {}) };
+  }
+
+  // -------------------------------------------------------------------- seats
+
+  /** The seat someone is sitting on, if they are sitting. */
+  seatOf(id: string): number | null {
+    if (id === this.localId) return this.seated;
+    const r = this.remotes.get(id);
+    if (!r?.hasState || !r.target.sit) return null;
+    return this.seatNear(r.target.x, r.target.z);
+  }
+
+  private seatNear(x: number, z: number): number | null {
+    let best: number | null = null;
+    let bestD = 0.4;
+    this.venue.seats.forEach((s, i) => {
+      const d = Math.hypot(s.x - x, s.z - z);
+      if (d < bestD) {
+        bestD = d;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  /** Someone other than us is sitting there. */
+  seatTaken(index: number): boolean {
+    const s = this.venue.seats[index];
+    if (!s) return true;
+    for (const r of this.remotes.values()) if (r.hasState && r.target.sit && Math.hypot(r.target.x - s.x, r.target.z - s.z) < 0.4) return true;
+    return false;
+  }
+
+  /**
+   * The seat under a point on the screen (client pixels), or under the
+   * crosshair when `at` is null: the closest one along the ray, within reach,
+   * and not behind a wall.
+   */
+  seatAtScreen(at: { x: number; y: number } | null): number | null {
+    const ndc = new THREE.Vector2(0, 0);
+    if (at) {
+      const r = this.renderer.domElement.getBoundingClientRect();
+      ndc.set(((at.x - r.left) / r.width) * 2 - 1, -((at.y - r.top) / r.height) * 2 + 1);
+    }
+    const ray = new THREE.Raycaster();
+    ray.setFromCamera(ndc, this.camera);
+    const o = ray.ray.origin;
+    const d = ray.ray.direction;
+    // The nearest wall (anything too tall to step on) along the ray.
+    let wall = SIT_REACH;
+    for (const b of this.solid) {
+      if (b.top <= 1.2) continue;
+      const t = rayBox(o, d, b);
+      if (t !== null && t < wall) wall = t;
+    }
+    let best: number | null = null;
+    let bestScore = Infinity;
+    const v = new THREE.Vector3();
+    this.venue.seats.forEach((s, i) => {
+      v.set(s.x, s.top + 0.1, s.z).sub(o);
+      const t = v.dot(d);
+      if (t < 0.2 || t > Math.min(SIT_REACH, wall + 0.3)) return;
+      const miss = v.addScaledVector(d, -t).length();
+      // Generous near the crosshair, a little stricter far away.
+      if (miss > 0.38 + t * 0.03) return;
+      const score = miss + t * 0.02;
+      if (score < bestScore) {
+        bestScore = score;
+        best = i;
+      }
+    });
+    return best;
+  }
+
+  /** Right-click or tap: sit on whatever seat is there. Returns whether we sat down. */
+  sitAtScreen(at: { x: number; y: number } | null): boolean {
+    const i = this.seatAtScreen(at);
+    if (i === null) return false;
+    return this.sit(i);
+  }
+
+  /** Sit on a seat: jump onto it facing the way it faces, ducked and locked there until you move. */
+  sit(index: number): boolean {
+    const s = this.venue.seats[index];
+    if (!s) return false;
+    if (this.seatTaken(index)) {
+      this.events.onSeat?.('taken');
+      return false;
+    }
+    this.seated = index;
+    this.pos.set(s.x, 0, s.z);
+    this.vel.set(0, 0, 0);
+    this.yaw = s.yaw;
+    this.pitch = 0;
+    this.onGround = true;
+    this.localAvatar.setSeated(true);
+    this.localAvatar.resetFacing(s.yaw);
+    this.forceSendState();
+    this.events.onSeat?.(index);
+    return true;
+  }
+
+  /** Stand up from a seat, stepping forward off it if there's room. */
+  stand() {
+    const i = this.seated;
+    if (i === null) return;
+    this.seated = null;
+    this.localAvatar.setSeated(false);
+    const s = this.venue.seats[i]!;
+    for (const step of [0.75, 0.55, 0, -0.6]) {
+      const x = s.x - Math.sin(s.yaw) * step;
+      const z = s.z - Math.cos(s.yaw) * step;
+      const y = groundAt(this.solid, x, z, 0.6, RADIUS, STEP_UP);
+      if (!blocked(this.solid, x, z, y, RADIUS, STEP_UP)) {
+        this.pos.set(x, y, z);
+        break;
+      }
+    }
+    this.forceSendState();
+    this.events.onSeat?.(null);
   }
 
   private updateAttract(dt: number) {
@@ -965,4 +1128,28 @@ function skyGradient(top: string, mid: string, bottom: string): THREE.Texture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+/** Where a ray first enters an axis-aligned box standing on the floor (or null if it misses). */
+function rayBox(o: THREE.Vector3, d: THREE.Vector3, b: Box): number | null {
+  let t0 = 0;
+  let t1 = Infinity;
+  const axes: Array<[number, number, number, number]> = [
+    [o.x, d.x, b.minX, b.maxX],
+    [o.y, d.y, 0, Math.min(b.top, 50)],
+    [o.z, d.z, b.minZ, b.maxZ],
+  ];
+  for (const [p, v, lo, hi] of axes) {
+    if (Math.abs(v) < 1e-9) {
+      if (p < lo || p > hi) return null;
+      continue;
+    }
+    let a = (lo - p) / v;
+    let c = (hi - p) / v;
+    if (a > c) [a, c] = [c, a];
+    t0 = Math.max(t0, a);
+    t1 = Math.min(t1, c);
+    if (t0 > t1) return null;
+  }
+  return t0;
 }

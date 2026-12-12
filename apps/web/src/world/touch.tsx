@@ -111,10 +111,10 @@ export function Thumbstick({ world, advanced, kind = 'move' }: { world: () => Wo
 }
 
 /**
- * Drag anywhere on the 3D view to look around; a quick tap fires confetti.
+ * Drag anywhere on the 3D view to look around; a quick tap sits on a chair, or fires confetti.
  * Each finger is tracked on its own, so you can walk with one thumb and look with the other.
  */
-export function useTouchLook(stage: React.RefObject<HTMLElement | null>, world: () => World | null, enabled: boolean, onTap?: () => void) {
+export function useTouchLook(stage: React.RefObject<HTMLElement | null>, world: () => World | null, enabled: boolean, onTap?: (x?: number, y?: number) => void) {
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
   useEffect(() => {
@@ -140,7 +140,7 @@ export function useTouchLook(stage: React.RefObject<HTMLElement | null>, world: 
     const up = (e: PointerEvent) => {
       const t = touches.get(e.pointerId);
       touches.delete(e.pointerId);
-      if (t && e.type === 'pointerup' && t.moved < 10 && performance.now() - t.t < 350) tapRef.current?.();
+      if (t && e.type === 'pointerup' && t.moved < 10 && performance.now() - t.t < 350) tapRef.current?.(e.clientX, e.clientY);
     };
     el.addEventListener('pointerdown', down);
     el.addEventListener('pointermove', move);

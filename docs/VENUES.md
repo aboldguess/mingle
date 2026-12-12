@@ -457,8 +457,18 @@ the most rooms, and the first premium one.
 - **Windows** in every room (`WallStyle` `window`) onto a science park drawn procedurally
   (`sciencePark` prop): lawns, paths, a lake, avenues of trees and low lab buildings.
 
-Chairs (`chair` props), couches and hall seat rows all become `Venue.seats`: right-click or tap one
-to sit, and meeting calls seat people on them.
+Chairs (`chair` props), couches and hall seat rows all become `Venue.seats`, in every venue:
+right-click a chair (or tap it on a phone) to sit. Sitting ducks your avatar onto the seat and
+locks you there; any walking input, or another right-click, stands you up. Others see you seated
+(`sit` in the position message).
+
+**Calling a meeting** (`world/meetings.ts`): organisers, co-hosts, speakers and presenters can call
+everyone to the main hall or any room with a chairperson's spot, from the host tools or the
+"📣 Call everyone here" chip shown while they stand in such a room. They pick a countdown (5 to
+60 s, remembered). The caller's browser assigns seats (people already seated in the room keep
+theirs, the rest fill the front first; nobody shares a chair) and sends one `go` message. Everyone
+sees a countdown banner with "Go now" and "Not me"; at zero they are sat on their seat, or stand at
+the front if the chairs ran out. The caller takes the chairperson's spot (the podium in the hall).
 
 ### 4. The Greenhouse
 

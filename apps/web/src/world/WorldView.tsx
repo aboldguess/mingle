@@ -22,6 +22,7 @@ import { type Stroke, Whiteboards } from './whiteboard';
 import { getSite, reportClientError } from '../site';
 import { checkSupport } from './support';
 import { isTouchDevice, loadAdvancedTouch, saveAdvancedTouch, Thumbstick, useTouchLook } from './touch';
+import { assignSeats, CALL_SECONDS, callableRooms, loadCallSeconds, roomSeats, saveCallSeconds } from './meetings';
 
 /** People you blocked at an event stay blocked if you reload or rejoin it (this browser only). */
 const blockedKey = (code?: string) => `mingle.blocked.${code ?? 'solo'}`;
@@ -201,6 +202,16 @@ function Venue(props: WorldViewProps) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const [, setTick] = useState(0);
   const [splats, setSplats] = useState(0);
+  const [seated, setSeated] = useState(false);
+  /** A meeting call counting down: ours (we called it) or someone else's (we're being moved). */
+  const [call, setCall] = useState<{ room: string; label: string; by: string; endsAt: number; seat: number | null; mine: boolean; botSeats?: Record<string, number | null> } | null>(null);
+  const [callSecs, setCallSecsState] = useState(loadCallSeconds);
+  const setCallSecs = (n: number) => {
+    setCallSecsState(n);
+    saveCallSeconds(n);
+  };
+  const [callNow, setCallNow] = useState(() => Date.now());
+  const [seatHint, setSeatHint] = useState(false);
   const [soloCam, setSoloCam] = useState(false);
   const [soloHand, setSoloHand] = useState(false);
   const [soloMic, setSoloMic] = useState<string | null>(null);
@@ -268,6 +279,34 @@ function Venue(props: WorldViewProps) {
     }
   }, []);
 
+  /** The countdown's over (or "Go now"): take our seat in the meeting room, or the chairperson's spot if we called it. */
+  const joinMeeting = useCallback((c: { room: string; seat: number | null; mine: boolean; botSeats?: Record<string, number | null> }) => {
+    const w = worldRef.current;
+    const lead = w?.venue.leads[c.room];
+    if (!w || !lead) return;
+    if (c.botSeats) botsRef.current?.callTo(c.botSeats, lead);
+    if (c.mine) {
+      // The chairperson's spot, or just beside it if someone's already standing there.
+      for (const side of [0, 1, -1, 2, -2]) {
+        const x = lead.x + Math.cos(lead.yaw) * side * 0.9;
+        const z = lead.z - Math.sin(lead.yaw) * side * 0.9;
+        if (w.teleport(x, z, lead.yaw) && (side === 2 || side === -2 || w.nearest(0.7) === null)) break;
+      }
+      return;
+    }
+    let seat = c.seat;
+    if (seat === null || w.seatTaken(seat)) seat = roomSeats(w.venue.seats, c.room, lead).find((i) => !w.seatTaken(i)) ?? null;
+    if (seat !== null && w.sit(seat)) return;
+    // No chair left: stand near the front, facing the chairperson.
+    for (let i = 0; i < 16; i++) {
+      const d = 1.6 + i * 0.25;
+      const a = lead.yaw + (Math.random() - 0.5) * 1.2;
+      const x = lead.x - Math.sin(a) * d;
+      const z = lead.z - Math.cos(a) * d;
+      if (w.venue.zoneAt(x, z, 0) === c.room && w.teleport(x, z, Math.atan2(-(lead.x - x), -(lead.z - z)))) return;
+    }
+  }, []);
+
   const goToAuditorium = useCallback(() => {
     const w = worldRef.current;
     if (!w) return;
@@ -328,6 +367,12 @@ function Venue(props: WorldViewProps) {
         doneTip('pods');
       }
       if (kind === 'hall') doneTip('front');
+    };
+    let sitToasts = 0;
+    world.events.onSeat = (seat) => {
+      setSeated(typeof seat === 'number');
+      if (seat === 'taken') toast('Someone’s already sitting there.');
+      else if (typeof seat === 'number' && sitToasts++ < 2) toast(touch ? 'You sat down. Push the stick to stand up.' : 'You sat down. Move (W A S D) or right-click to stand up.', undefined, 3000);
     };
     world.events.onBlockedFire = () => {
       if (performance.now() - lastBlockedToast.current < 6000) return;
@@ -401,6 +446,10 @@ function Venue(props: WorldViewProps) {
           }
         },
         onSummon: (by) => toast(`${by} is calling everyone to the auditorium.`, { label: 'Take me there', run: goToAuditorium }, 15000),
+        onMeetingCall: ({ room: r, seconds, seat, byName }) => {
+          const label = world.venue.labelOf(r).replace(' · private', '');
+          setCall({ room: r, label, by: byName, endsAt: Date.now() + seconds * 1000, seat, mine: false });
+        },
         onAnnounce: (text, by) => setAnnouncement({ text, by, at: Date.now() }),
         onWave: (id, name) => wavedAtRef.current(id, name),
         onBooth: (b) => applyBoothRef.current(b),
@@ -463,6 +512,8 @@ function Venue(props: WorldViewProps) {
       const ctx = minimapRef.current?.getContext('2d');
       if (ctx) world.drawMinimap(ctx, (id) => ({ color: sessionRef.current?.colorOf(id) ?? world.getAvatar(id)?.color ?? '#fff' }));
       setThirdPerson(world.thirdPerson);
+      // "Right-click to sit" when the crosshair is on a chair.
+      setSeatHint(!touch && world.isLocked && world.seated === null && world.seatAtScreen(null) !== null);
     }, 120);
 
     return () => {
@@ -896,10 +947,38 @@ function Venue(props: WorldViewProps) {
     rerender();
   };
 
-  const summon = () => {
-    if (sessionRef.current) sessionRef.current.summon();
-    toast('Everyone has been asked to come to the auditorium.');
+  /** Call everyone to a meeting room, seated after the countdown. */
+  const callMeeting = (r: string) => {
+    const w = worldRef.current;
+    const lead = w?.venue.leads[r];
+    if (!w || !lead) return;
+    const label = w.venue.labelOf(r).replace(' · private', '');
+    let botSeats: Record<string, number | null> | undefined;
+    let count = 0;
+    if (sessionRef.current) count = sessionRef.current.callMeeting(r, callSecs);
+    else if (botsRef.current) {
+      botSeats = assignSeats(w.venue.seats, r, lead, botsRef.current.positions);
+      count = Object.keys(botSeats).length;
+    }
+    const c = { room: r, label, by: 'You', endsAt: Date.now() + callSecs * 1000, seat: null, mine: true, botSeats };
+    if (callSecs === 0) joinMeeting(c);
+    else setCall(c);
+    toast(count ? `Calling ${count} ${count === 1 ? 'person' : 'people'} to the ${label}.` : `Nobody else is here yet. You’ll be taken to the ${label}.`);
   };
+
+  // Tick the meeting countdown, and move us when it runs out.
+  useEffect(() => {
+    if (!call) return;
+    const t = setInterval(() => {
+      const now = Date.now();
+      setCallNow(now);
+      if (now >= call.endsAt) {
+        setCall(null);
+        joinMeeting(call);
+      }
+    }, 200);
+    return () => clearInterval(t);
+  }, [call, joinMeeting]);
 
   const announce = (text: string) => {
     if (!text.trim()) return;
@@ -1278,7 +1357,14 @@ function Venue(props: WorldViewProps) {
 
   // Touch: drag the view to look, tap it for confetti.
   const getWorld = useCallback(() => worldRef.current, []);
-  useTouchLook(containerRef, getWorld, touch, () => worldRef.current?.fire());
+  // A tap on a chair sits on it; anywhere else it's confetti.
+  useTouchLook(containerRef, getWorld, touch, (x, y) => {
+    const w = worldRef.current;
+    if (!w) return;
+    if (w.seated !== null) return;
+    if (x !== undefined && y !== undefined && w.sitAtScreen({ x, y })) return;
+    w.fire();
+  });
 
   // Desktop helpers: walking with the keys, or looking with the mouse, retires its reminder.
   useEffect(() => {
@@ -1507,6 +1593,12 @@ function Venue(props: WorldViewProps) {
   const barred = Boolean(world?.stageRestrictedForMe);
   const micHolderName = people.find((p) => p.mic)?.name;
 
+  const venueNow = worldRef.current?.venue;
+  const callRooms = venueNow ? callableRooms(venueNow) : [];
+  const callHereId = zone === 'stage' ? venueNow?.stage.hall : zone;
+  const callHere = callHereId && venueNow?.leads[callHereId] ? callHereId : null;
+  const canCall = mode === 'solo' || isHost || Boolean(sessionRef.current && room && sessionRef.current.mayCall(room.localParticipant.identity));
+
   const copyLink = async () => {
     if (!props.code) return;
     await navigator.clipboard.writeText(`${window.location.origin}/m/${props.code}`);
@@ -1551,6 +1643,14 @@ function Venue(props: WorldViewProps) {
           {secondsLeft !== null && <span className={`chip ${secondsLeft < 300 ? 'chip-warn' : ''}`}>{Math.floor(secondsLeft / 60)}:{String(secondsLeft % 60).padStart(2, '0')} left</span>}
           {props.code && <button className="chip chip-btn" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
           {micHolderName && <span className="chip">🎤 {micHolderName} has the mic</span>}
+          {canCall && callHere && !call && (
+            <span className="chip chip-call">
+              <button className="chip-btn-inner" onClick={() => callMeeting(callHere)} title="Seat everyone in this room after a countdown">📣 {touch ? 'Call here' : 'Call everyone here'}</button>
+              <select value={callSecs} onChange={(e) => setCallSecs(Number(e.target.value))} aria-label="Countdown">
+                {CALL_SECONDS.map((n) => <option key={n} value={n}>{n}s</option>)}
+              </select>
+            </span>
+          )}
           {hushed && <span className="chip">🤫 Audience hushed</span>}
           {stageLocked && (zoneKind(zone) === 'hall' || zone === 'stage') && <span className="chip">{barred ? '🎗️ Stage: presenters only' : '🎗️ Stage roped off · you’re a presenter'}</span>}
           {isHost && handsUp > 0 && <button className="chip chip-btn" onClick={() => togglePanel('people')}>✋ {handsUp} hand{handsUp > 1 ? 's' : ''} up</button>}
@@ -1565,8 +1665,21 @@ function Venue(props: WorldViewProps) {
       </div>
 
       {(locked || (touch && !showHelp)) && !frontRow && <div className="crosshair" aria-hidden />}
+      {seatHint && !frontRow && <div className="seat-hint" aria-hidden>Right-click to sit</div>}
 
       {connection === 'reconnecting' && <div className="hud-banner hud-banner-warn">Connection lost, reconnecting… you’ll be put back where you were.</div>}
+      {call && (
+        <div className="hud-banner call-banner" role="status">
+          <span>
+            📣 {call.mine ? `Calling everyone to the ${call.label}` : `${call.by} is calling everyone to the ${call.label}`}
+            {' · '}
+            {call.mine ? 'you’ll take the chair in' : call.seat !== null ? 'taking you to your seat in' : 'taking you there in'}{' '}
+            <strong>{Math.max(0, Math.ceil((call.endsAt - callNow) / 1000))}s</strong>
+          </span>
+          <button className="btn btn-sm" onClick={() => { setCall(null); joinMeeting(call); }}>Go now</button>
+          {!call.mine && <button className="btn btn-sm btn-ghost" onClick={() => setCall(null)}>Not me</button>}
+        </div>
+      )}
       {announcement && (
         <div className="hud-banner" key={announcement.at}>
           <span className="muted-on-dark">📣 {announcement.by}:</span> {announcement.text}
@@ -1814,6 +1927,7 @@ function Venue(props: WorldViewProps) {
               <span><kbd>Page Up</kbd>/<kbd>Down</kbd> change slide (presenting)</span>
               <span><kbd>7</kbd>–<kbd>0</kbd> nod, wave, lean in, shrug</span>
               <span><kbd>B</kbd> whiteboard (in a pod)</span>
+              <span><kbd>Right-click</kbd> a chair to sit · move to stand</span>
               <span><kbd>Esc</kbd> free the mouse</span>
             </div>
             )}
@@ -1828,7 +1942,10 @@ function Venue(props: WorldViewProps) {
           code={mode === 'live' ? props.code : undefined}
           onGoTo={goTo}
           onPassMic={isHost ? passMic : undefined}
-          onSummon={summon}
+          callRooms={canCall ? callRooms : undefined}
+          callSeconds={callSecs}
+          onCallSeconds={setCallSecs}
+          onCall={callMeeting}
           onAnnounce={announce}
           matches={matches}
           groups={groups}

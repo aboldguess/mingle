@@ -168,6 +168,9 @@ export class Avatar {
   private caseMat: THREE.MeshToonMaterial;
   private propObj: THREE.Object3D | null = null;
   private gesture: { kind: Gesture; start: number } | null = null;
+  /** Sitting on a chair: a little lower, knees forward, hands on the lap. */
+  private seated = false;
+  private sitBlend = 0;
   private walkPhase = Math.random() * 10;
   private bodyYaw = NaN;
   private turn: TurnState = { held: 0, catching: false };
@@ -424,6 +427,15 @@ export class Avatar {
   }
 
   /** A raised hand that stays up until lowered. */
+  /** Sit down (or stand up). The root stays on the floor under the seat. */
+  setSeated(on: boolean) {
+    this.seated = on;
+  }
+
+  get isSeated() {
+    return this.seated;
+  }
+
   setHand(up: boolean) {
     if (up === Boolean(this.hand)) return;
     if (this.hand) {
@@ -534,6 +546,10 @@ export class Avatar {
       this.root.rotation.y = this.bodyYaw;
     }
     const headYaw = lookYaw === undefined ? 0 : wrapAngle(lookYaw - this.bodyYaw);
+    // Ease into and out of the chair rather than snapping.
+    this.sitBlend += ((this.seated ? 1 : 0) - this.sitBlend) * Math.min(1, dt * 10);
+    const sit = this.sitBlend;
+    if (sit > 0.5) speed = 0;
     // Turning on the spot shuffles the feet a little.
     const walking = Math.min(1, Math.max(speed / 4, Math.min(0.35, turning * 0.2)));
     this.walkPhase += dt * (4 + speed * 2.2);
@@ -551,6 +567,23 @@ export class Avatar {
     // Looking up tilts the telly up (positive X rotation turns -Z upwards).
     this.head.rotation.set(THREE.MathUtils.clamp(pitch, -0.9, 0.9) * 0.7, headYaw, 0);
     if (this.look.prop === 'mug' && walking === 0) ra!.parent!.rotation.x = -1.1; // hold the mug up
+    if (sit > 0.01) {
+      // Duck onto the seat: hips drop, knees come forward, hands rest on the lap.
+      const drop = 0.16 * sit;
+      this.body.position.y -= drop;
+      this.head.position.y -= drop;
+      for (const leg of [ll!, rl!]) {
+        leg.parent!.position.y = 0.55 - drop;
+        leg.parent!.rotation.x = 1.45 * sit;
+      }
+      if (this.look.prop !== 'mug') {
+        la!.parent!.rotation.x = 0.7 * sit;
+        ra!.parent!.rotation.x = 0.7 * sit;
+      }
+    } else {
+      ll!.parent!.position.y = 0.55;
+      rl!.parent!.position.y = 0.55;
+    }
 
     // Body language.
     const g = this.gesture;

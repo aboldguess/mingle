@@ -40,7 +40,8 @@ function cabaretTable(x: number, z: number): PropDef[] {
     const a = (deg * Math.PI) / 180;
     const cx = x + Math.sin(a) * 1.2;
     const cz = z + Math.cos(a) * 1.2;
-    out.push({ type: 'chair', x: cx, z: cz, yaw: facing(cx, cz, x, z), color: MEETING_CHAIR });
+    // Angled a little towards the stage, so nobody cricks their neck.
+    out.push({ type: 'chair', x: cx, z: cz, yaw: facing(cx, cz, x, z - 1.2), color: MEETING_CHAIR });
   }
   return out;
 }

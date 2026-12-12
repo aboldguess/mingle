@@ -1,3 +1,4 @@
+import { assignSeats, type Attendee, cleanCallSeconds } from './meetings';
 import type { BoothState } from './booths';
 import {
   type LocalTrackPublication,
@@ -30,7 +31,7 @@ import { isScreenId, type ScreenId } from './screens';
  */
 
 type Msg =
-  | { t: 's'; x: number; y: number; z: number; yaw: number; pitch: number; c: string }
+  | { t: 's'; x: number; y: number; z: number; yaw: number; pitch: number; c: string; sit?: boolean }
   | { t: 'e'; e: string }
   | { t: 'b'; o: number[]; d: number[]; c: string }
   | { t: 'h'; id: string }
@@ -56,8 +57,11 @@ type Msg =
   | { t: 'r'; up: boolean }
   /** Host only: who holds the hall mic (null = nobody). */
   | { t: 'm'; id: string | null }
-  /** Host only: call everyone to the auditorium. */
-  | { t: 'go' }
+  /**
+   * Hosts and speakers: call everyone to a room (the auditorium when `r` is left out),
+   * moving them after `n` seconds onto the seat (an index into venue.seats) `seats` gives them.
+   */
+  | { t: 'go'; r?: string; n?: number; seats?: Record<string, number | null> }
   /** Host only: announcement banner. */
   | { t: 'a'; text: string }
   /** Host only: rope off the stage so only these people (and hosts) can present. */
@@ -124,6 +128,8 @@ export interface SessionEvents {
   /** Hands, mic holder or profiles changed. */
   onSocialChange?: () => void;
   onSummon?: (byName: string) => void;
+  /** Someone called everyone to a meeting room: we're to take `seat` there in `seconds` (null seat = stand in the room). */
+  onMeetingCall?: (call: { room: string; seconds: number; seat: number | null; byName: string }) => void;
   onAnnounce?: (text: string, byName: string) => void;
   onConnection?: (state: 'reconnecting' | 'connected') => void;
   /** The host split the room into groups; `table` is ours (null = groups over). */
@@ -497,8 +503,30 @@ export class WorldSession {
     this.events.onSocialChange?.();
   }
 
-  summon() {
-    this.send({ t: 'go' }, true);
+  /** May this person call everyone to a meeting? Organisers, co-hosts, speakers and presenters. */
+  mayCall(id: string): boolean {
+    const p = id === this.room.localParticipant.identity ? this.room.localParticipant : this.room.remoteParticipants.get(id);
+    if (!p) return false;
+    if (this.isHost(p) || this.presenters.has(id)) return true;
+    if (['organiser', 'cohost', 'speaker'].includes(this.roleOf(id))) return true;
+    return this.metaFlag(p, 'isPresenter') && !this.revoked.has(id);
+  }
+
+  /**
+   * Call everyone to a meeting room, with a countdown. Works out the seating
+   * here so nobody lands on the same chair. Returns how many were called.
+   */
+  callMeeting(room: string, seconds: number): number {
+    const venue = this.world.venue;
+    if (!venue.leads[room]) return 0;
+    const people: Attendee[] = [];
+    for (const id of this.room.remoteParticipants.keys()) {
+      const p = this.world.remotePosition(id);
+      people.push({ id, x: p?.x ?? 0, z: p?.z ?? 0, seat: this.world.seatOf(id) });
+    }
+    const seats = assignSeats(venue.seats, room, venue.leads[room], people);
+    this.send({ t: 'go', r: room, n: cleanCallSeconds(seconds), seats }, true);
+    return people.length;
   }
 
   announce(text: string) {
@@ -598,7 +626,7 @@ export class WorldSession {
           avatar.setColor(msg.c);
           this.events.onRosterChange?.();
         }
-        const state: PlayerState = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch };
+        const state: PlayerState = { x: msg.x, y: msg.y, z: msg.z, yaw: msg.yaw, pitch: msg.pitch, sit: msg.sit === true };
         this.world.applyRemoteState(p.identity, state);
         break;
       }
@@ -708,9 +736,15 @@ export class WorldSession {
         this.events.onSocialChange?.();
         break;
       }
-      case 'go':
-        if (this.isHost(p)) this.events.onSummon?.(p.name || 'The host');
+      case 'go': {
+        if (!this.mayCall(p.identity)) return;
+        if (typeof msg.r === 'string' && Object.hasOwn(this.world.venue.leads, msg.r)) {
+          const mine = msg.seats && typeof msg.seats === 'object' ? msg.seats[this.room.localParticipant.identity] : null;
+          const seat = typeof mine === 'number' && Number.isInteger(mine) && mine >= 0 && mine < this.world.venue.seats.length ? mine : null;
+          this.events.onMeetingCall?.({ room: msg.r, seconds: cleanCallSeconds(msg.n), seat, byName: p.name || 'The host' });
+        } else if (this.isHost(p)) this.events.onSummon?.(p.name || 'The host');
         break;
+      }
       case 'a':
         if (this.isHost(p) && typeof msg.text === 'string') this.events.onAnnounce?.(msg.text.slice(0, 200), p.name || 'The host');
         break;

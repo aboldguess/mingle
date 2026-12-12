@@ -50,6 +50,8 @@ interface Bot {
   nextGesture: number;
   /** Table they've been seated at by the host, if any. */
   seatAt?: THREE.Vector2;
+  /** Sitting on a chair (called to a meeting) until this time. */
+  sittingUntil?: number;
 }
 
 export class BotCrowd {
@@ -151,6 +153,7 @@ export class BotCrowd {
     for (const bot of this.bots) {
       if (bot.fixed) continue;
       const t = seats[bot.id];
+      bot.sittingUntil = undefined;
       if (t === undefined) {
         bot.seatAt = undefined;
         bot.waitUntil = now + 1000; // groups over: back to wandering
@@ -162,6 +165,32 @@ export class BotCrowd {
       bot.target = new THREE.Vector2(table.x + Math.cos(a) * 1.2, table.y + Math.sin(a) * 1.2);
       bot.waitUntil = now + 10 * 60_000;
     }
+  }
+
+  /** The host called a meeting: the wandering bots take the seats they were given and stay a few minutes. */
+  callTo(seats: Record<string, number | null>, lead: { x: number; z: number }) {
+    const now = performance.now();
+    for (const bot of this.bots) {
+      if (bot.fixed || !(bot.id in seats)) continue;
+      const i = seats[bot.id];
+      const seat = i === null || i === undefined ? undefined : this.world.venue.seats[i];
+      bot.target = null;
+      bot.seatAt = undefined;
+      if (seat) {
+        bot.pos.set(seat.x, 0, seat.z);
+        bot.yaw = seat.yaw;
+        bot.sittingUntil = now + 3 * 60_000;
+      } else {
+        bot.pos.set(lead.x + (Math.random() - 0.5) * 2, 0, lead.z + (Math.random() - 0.5) * 2);
+        bot.sittingUntil = undefined;
+      }
+      bot.waitUntil = now + 3 * 60_000;
+    }
+  }
+
+  /** Where the bots are, for working out seating. */
+  get positions() {
+    return this.bots.filter((b) => !b.fixed).map((b) => ({ id: b.id, x: b.pos.x, z: b.pos.z, seat: b.sittingUntil ? this.world.seatOf(b.id) : null }));
   }
 
   /** Bots that wander (and so can be put into groups). */
@@ -200,7 +229,12 @@ export class BotCrowd {
     const now = performance.now();
     for (const bot of this.bots) {
       const avatar = this.world.getAvatar(bot.id);
-      if (!bot.fixed) {
+      if (bot.sittingUntil && now > bot.sittingUntil) {
+        bot.sittingUntil = undefined;
+        bot.pos.x -= Math.sin(bot.yaw) * 0.7;
+        bot.pos.z -= Math.cos(bot.yaw) * 0.7;
+      }
+      if (!bot.fixed && !bot.sittingUntil) {
         if (!bot.target && now > bot.waitUntil) {
           const wps = this.world.venue.waypoints;
           const wp = wps[Math.floor(Math.random() * wps.length)]!;
@@ -241,7 +275,7 @@ export class BotCrowd {
           }
         }
       }
-      this.world.applyRemoteState(bot.id, { x: bot.pos.x, y: bot.pos.y, z: bot.pos.z, yaw: bot.yaw, pitch: 0 });
+      this.world.applyRemoteState(bot.id, { x: bot.pos.x, y: bot.pos.y, z: bot.pos.z, yaw: bot.yaw, pitch: 0, sit: Boolean(bot.sittingUntil) });
       if (now > bot.nextChat) {
         bot.nextChat = now + 20000 + Math.random() * 30000;
         if (bot.fixed) {

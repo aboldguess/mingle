@@ -1,3 +1,4 @@
+import { CALL_SECONDS } from './meetings';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../api';
 import { connectOnLinkedIn, linkedInLabel, linkedInNote, linkedInSent, markLinkedInSent } from '../linkedin';
@@ -58,7 +59,11 @@ export function PeoplePanel(props: {
   code?: string;
   onGoTo: (id: string) => void;
   onPassMic?: (id: string | null) => void;
-  onSummon?: () => void;
+  /** Rooms the host can call everyone to (the hall and any meeting rooms), and the countdown. */
+  callRooms?: Array<{ id: string; label: string; seats: number }>;
+  callSeconds?: number;
+  onCallSeconds?: (n: number) => void;
+  onCall?: (room: string) => void;
   onAnnounce?: (text: string) => void;
   matches?: Match[];
   groups?: { count: number; mine: number | null } | null;
@@ -148,7 +153,7 @@ export function PeoplePanel(props: {
       {isHost && (
         <div className="host-tools">
           <div className="small muted">Host tools</div>
-          <button className="btn btn-sm" onClick={props.onSummon}>📣 Call everyone to the auditorium</button>
+          {props.callRooms && props.callRooms.length > 0 && <CallForm rooms={props.callRooms} seconds={props.callSeconds ?? 10} onSeconds={props.onCallSeconds} onCall={props.onCall} />}
           <form
             className="row"
             style={{ flexWrap: 'nowrap', gap: '0.3rem' }}
@@ -518,5 +523,32 @@ export function BoardEditor(props: {
         </div>
       </div>
     </div>
+  );
+}
+
+/** Host tools: call everyone to a room, seated there after a countdown they can see (and decline). */
+function CallForm(props: { rooms: Array<{ id: string; label: string; seats: number }>; seconds: number; onSeconds?: (n: number) => void; onCall?: (room: string) => void }) {
+  const [room, setRoom] = useState(props.rooms[0]!.id);
+  return (
+    <form
+      className="row call-form"
+      style={{ flexWrap: 'nowrap', gap: '0.3rem' }}
+      onSubmit={(e) => {
+        e.preventDefault();
+        props.onCall?.(room);
+      }}
+    >
+      <select value={room} onChange={(e) => setRoom(e.target.value)} aria-label="Room">
+        {props.rooms.map((r) => (
+          <option key={r.id} value={r.id}>
+            {r.label}{r.seats ? ` (${r.seats} seats)` : ''}
+          </option>
+        ))}
+      </select>
+      <select value={props.seconds} onChange={(e) => props.onSeconds?.(Number(e.target.value))} aria-label="Countdown">
+        {CALL_SECONDS.map((n) => <option key={n} value={n}>in {n}s</option>)}
+      </select>
+      <button className="btn btn-sm">📣 Call everyone</button>
+    </form>
   );
 }
