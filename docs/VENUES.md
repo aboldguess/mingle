@@ -439,6 +439,27 @@ space-invader patterns, a glowing high-score board, a prize counter.
 Fun: a high-score board that counts cards swapped (opt-in), a "PLAYER 2 HAS JOINED" banner when
 a speed round pairs you, and booth models (the hackathon projects) spin on the control decks.
 
+### Built: The Cube Farm (premium, asked for by Phil on 2026-12-12)
+
+An ordinary office floor (`venues/cubefarm.ts`), for team days, workshops and hackathons, 6 to 100
+people. Premium, so it takes Pro, an Event Pass or the £9 premium venue unlock: it is the venue with
+the most rooms, and the first premium one.
+
+- **Twelve cubicles**: sealed breakout rooms (only people inside hear each other) with 1.5 m
+  partitions, a desk, an office chair, a whiteboard and a 1.2 m screen each. They share one idle
+  screen texture to save memory. Cubicles are private desks, not the plan's "breakout rooms".
+- **Breakout area**: a coffee bar with espresso machines along the window, three sofa groups round
+  coffee tables, and high tables (the discussion-group tables).
+- **Four meeting rooms**, each with a big screen and a chairperson's spot (a gold ring like the
+  podium's presenter ring, `BreakoutDef.lead`): the Meeting room (12, 3.2 m screen), the Boardroom
+  (16, 3.6 m), the Seminar room (20, U-shaped table, 3.6 m) and the Workshop room, which is the
+  main hall: six cabaret-style round tables of six, a low dais with the podium, an 8 m screen.
+- **Windows** in every room (`WallStyle` `window`) onto a science park drawn procedurally
+  (`sciencePark` prop): lawns, paths, a lake, avenues of trees and low lab buildings.
+
+Chairs (`chair` props), couches and hall seat rows all become `Venue.seats`: right-click or tap one
+to sit, and meeting calls seat people on them.
+
 ### 4. The Greenhouse
 
 *A Victorian glasshouse with a hedge maze outside.* 40 to 150 delegates. Standard.

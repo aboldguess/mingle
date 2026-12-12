@@ -22,6 +22,7 @@ export const VENUES: VenueInfo[] = [
   { id: 'bunker', name: 'The Bunker', tier: 'standard', delegates: { min: 8, max: 30 }, booths: [] },
   { id: 'rooftop', name: 'The Rooftop', tier: 'standard', delegates: { min: 20, max: 80 }, booths: (['p1', 'p2', 'p3', 'p4'] as const).map((id) => ({ id, size: 'S' as const })) },
   { id: 'arcade', name: 'The Arcade', tier: 'standard', delegates: { min: 30, max: 120 }, booths: ['c1', 'c2', 'c3', 'c4', 'c5', 'c6', 'c7', 'c8'].map((id) => ({ id, size: 'S' as const })) },
+  { id: 'cubefarm', name: 'The Cube Farm', tier: 'premium', delegates: { min: 6, max: 100 }, booths: [] },
 ];
 
 export const DEFAULT_VENUE = 'atrium';

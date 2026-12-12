@@ -54,6 +54,25 @@ export interface BuiltBooth {
   front: THREE.Vector2;
 }
 
+/** Somewhere to sit: right-click (or tap) it, or get called to it for a meeting. */
+export interface Seat {
+  x: number;
+  z: number;
+  /** The way you face when sitting. */
+  yaw: number;
+  /** Height of the seat cushion. */
+  top: number;
+  /** The room it's in. */
+  room: Zone;
+}
+
+/** Where whoever calls a meeting in a room stands: the podium in the hall, the chairperson's ring elsewhere. */
+export interface LeadSpot {
+  x: number;
+  z: number;
+  yaw: number;
+}
+
 export interface Venue {
   def: VenueDef;
   group: THREE.Group;
@@ -81,6 +100,10 @@ export interface Venue {
   booths: BuiltBooth[];
   /** Matchmaking kiosks, for the "Wingmate" prompt when you walk up to one. */
   kiosks: THREE.Vector2[];
+  /** Every chair, couch place and hall seat, in a fixed order (indexes travel in meeting calls). */
+  seats: Seat[];
+  /** Rooms people can be called to, with where the caller stands: the main hall, and breakout rooms with a chairperson's spot. */
+  leads: Record<string, LeadSpot>;
   sky: VenueDef['sky'];
   setBranding(b: Branding | null): void;
   setStageRope(up: boolean): void;
@@ -122,7 +145,8 @@ export function buildVenue(def: VenueDef): Venue {
     group.add(mesh);
     return mesh;
   };
-  const ctx: Ctx = { group, boxes, addBox, tickers };
+  const rawSeats: Array<Omit<Seat, 'room'>> = [];
+  const ctx: Ctx = { group, boxes, addBox, tickers, seats: rawSeats };
 
   // ---------- Rooms ----------
   const glass = new THREE.MeshPhysicalMaterial({ color: '#cfe3ea', transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0, depthWrite: false });
@@ -167,6 +191,9 @@ export function buildVenue(def: VenueDef): Venue {
   const rooms = def.rooms.map((r) => ({ id: r.id, label: r.label, kind: r.kind, rect: r.rect }));
   const st: Venue['stage'] = { ...zones.stage, presenterSpot: new THREE.Vector2(zones.stage.presenterSpot.x, zones.stage.presenterSpot.y) };
   const { zoneAt, kindOf, labelOf, plan } = zones;
+  const seats: Seat[] = rawSeats.map((s) => ({ ...s, room: zoneAt(s.x, s.z, 0) }));
+  const leads: Record<string, LeadSpot> = { [zones.hall.id]: { x: st.presenterSpot.x, z: st.presenterSpot.y, yaw: Math.PI } };
+  for (const r of def.rooms) if (r.breakout?.lead) leads[r.id] = { ...r.breakout.lead };
 
   const tables = def.props.filter((p): p is Extract<PropDef, { type: 'highTable' }> => p.type === 'highTable');
   const waypoints = [
@@ -215,6 +242,8 @@ export function buildVenue(def: VenueDef): Venue {
     groupTables: def.groupTables.map(([x, z]) => new THREE.Vector2(x, z)),
     booths,
     kiosks,
+    seats,
+    leads,
     sky: def.sky,
     setBranding,
     setStageRope: (up) => (rope!.visible = up),
@@ -229,6 +258,7 @@ interface Ctx {
   boxes: Box[];
   addBox: (b: Box, material: THREE.Material | null, opts?: { bottom?: number; visualTop?: number; collide?: boolean }) => THREE.Mesh | null;
   tickers: Array<(dt: number) => void>;
+  seats: Array<Omit<Seat, 'room'>>;
 }
 
 // ------------------------------------------------------------------ shell
@@ -255,6 +285,7 @@ function buildFloor({ group }: Ctx, room: RoomDef) {
 function wallMaterial(style: WallStyle, length: number, glass: THREE.Material): THREE.Material {
   if (style.type === 'glass') return glass;
   if (style.type === 'plain' || style.type === 'rail') return toon(style.color);
+  if (style.type === 'window') return toon(style.sill);
   const tex = wallPanel(style.base, style.stripe);
   tex.repeat.set(Math.max(1, Math.round(length / 5)), 1);
   return toon('#ffffff', { map: tex });
@@ -265,12 +296,13 @@ function buildWall({ group, addBox }: Ctx, room: RoomDef, side: Side, spec: Wall
   const style = spec.style ?? room.walls;
   const isGlass = style.type === 'glass';
   const isRail = style.type === 'rail';
-  const thick = isGlass ? 0.12 : isRail ? 0.15 : WALL;
+  const isWindow = style.type === 'window';
+  const thick = spec.thick ?? (isGlass ? 0.12 : isRail ? 0.15 : isWindow ? 0.3 : WALL);
   const height = isRail ? 1.1 : (spec.height ?? room.height);
   const alongX = side === 'minZ' || side === 'maxZ';
   const outside = !spec.center && !isGlass && !isRail;
   // The wall's span along its length, and its band across.
-  const ext = outside ? WALL : 0;
+  const ext = outside ? thick : 0;
   const from = (alongX ? r.minX : r.minZ) - ext;
   const to = (alongX ? r.maxX : r.maxZ) + ext;
   const edge = side === 'minX' ? r.minX : side === 'maxX' ? r.maxX : side === 'minZ' ? r.minZ : r.maxZ;
@@ -287,6 +319,10 @@ function buildWall({ group, addBox }: Ctx, room: RoomDef, side: Side, spec: Wall
   if (to > at) segs.push([at, to]);
   const box = (s0: number, s1: number, top: number): Box => (alongX ? { minX: s0, maxX: s1, minZ: b0, maxZ: b1, top } : { minX: b0, maxX: b1, minZ: s0, maxZ: s1, top });
   for (const [s0, s1] of segs) {
+    if (style.type === 'window') {
+      buildWindow(group, addBox, box(s0, s1, BIG), alongX, height, style);
+      continue;
+    }
     addBox(box(s0, s1, BIG), mat, { visualTop: height });
     if (isGlass || isRail) {
       const rail = new THREE.Mesh(new THREE.BoxGeometry(alongX ? s1 - s0 + 0.02 : thick + 0.02, 0.08, alongX ? thick + 0.02 : s1 - s0 + 0.02), isRail ? toon(style.color) : frameMat);
@@ -303,6 +339,40 @@ function buildWall({ group, addBox }: Ctx, room: RoomDef, side: Side, spec: Wall
       addBox(box(d0, d1, height), mat, { bottom: spec.lintel, collide: false });
     }
   }
+}
+
+const SILL = 0.85;
+const HEADER = 0.35;
+
+/** A window wall: a sill, glass, mullions every couple of metres and a header. Solid to walk into all the way up. */
+function buildWindow(group: THREE.Group, addBox: Ctx['addBox'], b: Box, alongX: boolean, height: number, style: { frame: string; sill: string }) {
+  const sillMat = toon(style.sill);
+  const frameMat = toon(style.frame);
+  addBox(b, sillMat, { visualTop: SILL });
+  addBox({ ...b, top: height }, frameMat, { bottom: height - HEADER, collide: false });
+  const len = alongX ? b.maxX - b.minX : b.maxZ - b.minZ;
+  const glassH = height - HEADER - SILL;
+  const cx = (b.minX + b.maxX) / 2;
+  const cz = (b.minZ + b.maxZ) / 2;
+  const pane = new THREE.Mesh(
+    new THREE.PlaneGeometry(len, glassH),
+    new THREE.MeshPhysicalMaterial({ color: '#d9eef5', transparent: true, opacity: 0.12, roughness: 0.05, metalness: 0, depthWrite: false, side: THREE.DoubleSide }),
+  );
+  pane.position.set(cx, SILL + glassH / 2, cz);
+  if (!alongX) pane.rotation.y = Math.PI / 2;
+  group.add(pane);
+  const start = alongX ? b.minX : b.minZ;
+  const n = Math.max(1, Math.round(len / 2.2));
+  for (let i = 1; i < n; i++) {
+    const at = start + (len * i) / n;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(alongX ? 0.08 : 0.18, glassH, alongX ? 0.18 : 0.08), frameMat);
+    m.position.set(alongX ? at : cx, SILL + glassH / 2, alongX ? cz : at);
+    group.add(m);
+  }
+  // A thin transom bar across the glass.
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(alongX ? len : 0.12, 0.06, alongX ? 0.12 : len), frameMat);
+  bar.position.set(cx, height - HEADER - 0.6, cz);
+  group.add(bar);
 }
 
 /** Rotation that makes a default plane (facing +z) face outwards from a side. */
@@ -333,7 +403,7 @@ function buildDoorSign({ group }: Ctx, room: RoomDef) {
 
 // ------------------------------------------------------------------ main hall
 
-function buildHall({ group, addBox }: Ctx, room: RoomDef, s: StageDef, def: VenueDef) {
+function buildHall({ group, addBox, seats }: Ctx, room: RoomDef, s: StageDef, def: VenueDef) {
   const hall = room.rect;
   const stageMat = toon(s.color ?? '#4b505c');
   addBox({ ...s.rect, top: s.top }, stageMat);
@@ -431,6 +501,8 @@ function buildHall({ group, addBox }: Ctx, room: RoomDef, s: StageDef, def: Venu
           arm.position.set(x, 0.62, z + 0.3);
           group.add(arm);
         }
+        // One place between each pair of arms, facing the stage.
+        for (let x = minX + 1.2; x < maxX - 0.3; x += 1.2) seats.push({ x, z: z + 0.3, yaw: 0, top: 0.5 });
       }
     }
   }
@@ -486,6 +558,8 @@ function idleScreenTexture(name: string, text?: string): THREE.CanvasTexture {
 
 // ------------------------------------------------------------------ breakout
 
+const sharedIdle = new Map<string, THREE.CanvasTexture>();
+
 function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Material, rooms: RoomDef[]): Board {
   const b = room.breakout!;
   const r = room.rect;
@@ -522,41 +596,68 @@ function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Mat
   const alongX = b.board === 'minZ' || b.board === 'maxZ';
   const wallLen = alongX ? r.maxX - r.minX : r.maxZ - r.minZ;
   const panelW = Math.min(2.9, (wallLen - 0.9) / 2);
-  const panelH = panelW * (9 / 16);
-  const offset = panelW / 2 + 0.1;
+  const boardW = b.boardWidth ?? panelW;
+  const screenW = b.screenWidth ?? panelW;
+  const boardH = boardW * (9 / 16);
+  const screenH = screenW * (9 / 16);
+  // Board on the left, screen on the right, 0.2 m apart, centred on the wall together.
+  const span = boardW + 0.2 + screenW;
+  const boardShift = -span / 2 + boardW / 2;
+  const screenShift = span / 2 - screenW / 2;
+  const centreY = (h: number) => (b.panelBottom === undefined ? 1.85 : b.panelBottom + h / 2);
   const inward = b.board === 'minX' || b.board === 'minZ' ? 1 : -1;
   const edge0 = b.board === 'minX' ? r.minX : b.board === 'maxX' ? r.maxX : b.board === 'minZ' ? r.minZ : r.maxZ;
   // A wall centred on this edge (shared with the next room) is half inside the room: hang the board on its face.
   const OPP = { minX: 'maxX', maxX: 'minX', minZ: 'maxZ', maxZ: 'minZ' } as const;
-  const centred = rooms.some((o) => {
-    if (o.id === room.id && o.sides[b.board]?.center) return true;
+  let centred: WallSide | undefined;
+  for (const o of rooms) {
+    if (o.id === room.id && o.sides[b.board]?.center) centred = o.sides[b.board];
     const side = o.sides[OPP[b.board]];
-    return o.id !== room.id && side?.center && o.rect[OPP[b.board]] === edge0;
-  });
-  const edge = edge0 + (centred ? inward * WALL / 2 : 0);
+    if (o.id !== room.id && side?.center && o.rect[OPP[b.board]] === edge0) centred = side;
+  }
+  const edge = edge0 + (centred ? (inward * (centred.thick ?? WALL)) / 2 : 0);
   // Facing the wall (direction d = -inward along its axis), your right is (-dz, dx).
   const d = alongX ? [0, -inward] : [-inward, 0];
   const right = [-d[1]!, d[0]!];
   const mid = alongX ? cx : cz0;
   /** Hang a panel `dist` out from the wall, `shift` metres to your right as you face it. */
-  const hang = (m: THREE.Object3D, shift: number, dist: number) => {
+  const hang = (m: THREE.Object3D, shift: number, dist: number, y: number) => {
     const along = mid + shift * (alongX ? right[0]! : right[1]!);
-    if (alongX) m.position.set(along, 1.85, edge + inward * dist);
-    else m.position.set(edge + inward * dist, 1.85, along);
+    if (alongX) m.position.set(along, y, edge + inward * dist);
+    else m.position.set(edge + inward * dist, y, along);
     m.rotation.y = FACE_IN[b.board];
   };
-  const board = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
-  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(panelW + 0.15, panelH + 0.15, 0.05), frameMat);
-  hang(board, -offset, 0.06);
-  hang(boardFrame, -offset, 0.02);
-  const screenIdle = podScreenIdle(room.label);
-  const screen = new THREE.Mesh(new THREE.PlaneGeometry(panelW, panelH), new THREE.MeshBasicMaterial({ map: screenIdle, toneMapped: false }));
+  const board = new THREE.Mesh(new THREE.PlaneGeometry(boardW, boardH), new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+  const boardFrame = new THREE.Mesh(new THREE.BoxGeometry(boardW + 0.15, boardH + 0.15, 0.05), frameMat);
+  hang(board, boardShift, 0.06, centreY(boardH));
+  hang(boardFrame, boardShift, 0.02, centreY(boardH));
+  const idleKey = b.idleLabel ?? room.label;
+  let screenIdle = sharedIdle.get(idleKey);
+  if (!screenIdle || !b.idleLabel) {
+    screenIdle = podScreenIdle(idleKey);
+    if (b.idleLabel) sharedIdle.set(idleKey, screenIdle);
+  }
+  const screen = new THREE.Mesh(new THREE.PlaneGeometry(screenW, screenH), new THREE.MeshBasicMaterial({ map: screenIdle, toneMapped: false }));
   screen.name = `${room.id}Screen`;
-  const bezel = new THREE.Mesh(new THREE.BoxGeometry(panelW + 0.15, panelH + 0.15, 0.08), toon('#15171c'));
-  hang(screen, offset, 0.07);
-  hang(bezel, offset, 0.02);
+  const bezel = new THREE.Mesh(new THREE.BoxGeometry(screenW + 0.15, screenH + 0.15, 0.08), toon('#15171c'));
+  hang(screen, screenShift, 0.07, centreY(screenH));
+  hang(bezel, screenShift, 0.02, centreY(screenH));
   group.add(boardFrame, board, bezel, screen);
+  if (b.lead) buildLeadSpot(group, b.lead);
   return { canvas, texture, x: board.position.x, z: board.position.z, label: room.label, screen, screenIdle };
+}
+
+/** The chairperson's ring on the floor, like the presenter's ring behind the podium. */
+function buildLeadSpot(group: THREE.Group, lead: { x: number; z: number; yaw: number }) {
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.56, 40), new THREE.MeshBasicMaterial({ color: '#f2d27a', side: THREE.DoubleSide, transparent: true, opacity: 0.85 }));
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.set(lead.x, 0.015, lead.z);
+  ring.name = 'leadSpot';
+  const label = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshBasicMaterial({ map: plaque('CHAIRPERSON', '#f2d27a', 1024, 256, '700 120px system-ui, sans-serif'), transparent: true }));
+  // In front of the ring, readable by the chairperson looking down.
+  label.position.set(lead.x - Math.sin(lead.yaw) * 0.85, 0.02, lead.z - Math.cos(lead.yaw) * 0.85);
+  label.rotation.set(-Math.PI / 2, 0, lead.yaw);
+  group.add(ring, label);
 }
 
 function podScreenIdle(label: string): THREE.CanvasTexture {
@@ -705,8 +806,85 @@ type BrandSigns = {
   sponsor: Array<{ mat: THREE.MeshToonMaterial; def: Extract<PropDef, { type: 'banner' }> }>;
 };
 
-function buildProp({ group, boxes, addBox, tickers }: Ctx, p: PropDef, brand: BrandSigns, kiosks: THREE.Vector2[]) {
+function buildProp({ group, boxes, addBox, tickers, seats }: Ctx, p: PropDef, brand: BrandSigns, kiosks: THREE.Vector2[]) {
   switch (p.type) {
+    case 'chair': {
+      group.add(chairMesh(p.x, p.z, p.yaw, p.color ?? '#3d4a5c', p.office ?? false));
+      seats.push({ x: p.x, z: p.z, yaw: p.yaw, top: 0.47 });
+      return;
+    }
+    case 'roundTable': {
+      const { x, z, r } = p;
+      const s = r * 0.8;
+      boxes.push({ minX: x - s, maxX: x + s, minZ: z - s, maxZ: z + s, top: 0.75 });
+      const top = new THREE.Mesh(new THREE.CylinderGeometry(r, r, 0.06, 28), toon(p.color ?? '#efe9df'));
+      top.position.set(x, 0.75, z);
+      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.72, 8), toon('#5b5f69'));
+      leg.position.set(x, 0.36, z);
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.35, 0.04, 16), toon('#5b5f69'));
+      foot.position.set(x, 0.02, z);
+      group.add(top, leg, foot);
+      return;
+    }
+    case 'coffeeTable': {
+      addBox({ ...p.rect, top: 0.4 }, toon(p.color ?? '#9a7b5c'), { bottom: 0.3 });
+      const legMat = toon('#3b3d44');
+      for (const [lx, lz] of [[p.rect.minX + 0.08, p.rect.minZ + 0.08], [p.rect.maxX - 0.08, p.rect.minZ + 0.08], [p.rect.minX + 0.08, p.rect.maxZ - 0.08], [p.rect.maxX - 0.08, p.rect.maxZ - 0.08]] as Array<[number, number]>) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), legMat);
+        leg.position.set(lx, 0.15, lz);
+        group.add(leg);
+      }
+      return;
+    }
+    case 'ceiling': {
+      const r = p.rect;
+      const w = r.maxX - r.minX;
+      const d = r.maxZ - r.minZ;
+      const tex = canvasTexture(128, 128, (c, cw, ch) => {
+        c.fillStyle = p.color ?? '#eceae4';
+        c.fillRect(0, 0, cw, ch);
+        c.strokeStyle = 'rgba(0,0,0,0.12)';
+        c.lineWidth = 2;
+        c.strokeRect(0, 0, cw, ch);
+        c.strokeRect(cw / 2, 0, 0.5, ch);
+        c.strokeRect(0, ch / 2, cw, 0.5);
+        c.fillStyle = '#ffffff';
+        c.fillRect(cw * 0.06, ch * 0.06, cw * 0.38, ch * 0.38);
+        c.fillStyle = 'rgba(255,250,235,0.9)';
+        c.fillRect(cw * 0.09, ch * 0.09, cw * 0.32, ch * 0.32);
+      });
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(w / 2.4, d / 2.4);
+      const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(w, d), new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide }));
+      ceiling.rotation.x = Math.PI / 2;
+      ceiling.position.set((r.minX + r.maxX) / 2, p.y, (r.minZ + r.maxZ) / 2);
+      group.add(ceiling);
+      return;
+    }
+    case 'espresso': {
+      const m = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.7, 0.5, 0.45), toon('#b8bcc4'));
+      body.position.y = 0.25;
+      const top = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.06, 0.47), toon('#3b3d44'));
+      top.position.y = 0.53;
+      const drip = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.04, 0.2), toon('#3b3d44'));
+      drip.position.set(0, 0.04, 0.3);
+      m.add(body, top, drip);
+      for (const dx of [-0.15, 0.15]) {
+        const head = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 0.08, 10), toon('#2b2d33'));
+        head.position.set(dx, 0.34, 0.26);
+        const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.035, 0.08, 10), toon('#ffffff'));
+        cup.position.set(dx, 0.1, 0.3);
+        m.add(head, cup);
+      }
+      m.position.set(p.x, p.y, p.z);
+      m.rotation.y = p.rotY ?? 0;
+      group.add(m);
+      return;
+    }
+    case 'sciencePark':
+      buildSciencePark(group, p.around, p.seed ?? 11);
+      return;
     case 'highTable': {
       const { x, z } = p;
       boxes.push({ minX: x - 0.55, maxX: x + 0.55, minZ: z - 0.55, maxZ: z + 0.55, top: 1.1 });
@@ -773,6 +951,16 @@ function buildProp({ group, boxes, addBox, tickers }: Ctx, p: PropDef, brand: Br
       const back: Rect =
         p.back === 'minX' ? { ...r, maxX: r.minX + 0.7 } : p.back === 'maxX' ? { ...r, minX: r.maxX - 0.7 } : p.back === 'minZ' ? { ...r, maxZ: r.minZ + 0.7 } : { ...r, minZ: r.maxZ - 0.7 };
       addBox({ ...back, top: 1.2 }, toon(new THREE.Color(p.color ?? '#7f9389').multiplyScalar(0.85)));
+      // Places along the couch, facing away from its back.
+      const alongX = p.back === 'minZ' || p.back === 'maxZ';
+      const len = alongX ? r.maxX - r.minX : r.maxZ - r.minZ;
+      const n = Math.max(1, Math.floor(len / 0.9));
+      const yaw = { minZ: Math.PI, maxZ: 0, minX: -Math.PI / 2, maxX: Math.PI / 2 }[p.back];
+      for (let i = 0; i < n; i++) {
+        const along = (alongX ? r.minX : r.minZ) + (len * (i + 0.5)) / n;
+        const depth = p.back === 'minX' ? (r.minX + 0.7 + r.maxX) / 2 : p.back === 'maxX' ? (r.minX + r.maxX - 0.7) / 2 : p.back === 'minZ' ? (r.minZ + 0.7 + r.maxZ) / 2 : (r.minZ + r.maxZ - 0.7) / 2;
+        seats.push(alongX ? { x: along, z: depth, yaw, top: 0.5 } : { x: depth, z: along, yaw, top: 0.5 });
+      }
       return;
     }
     case 'mascot': {
@@ -1079,6 +1267,164 @@ function buildProp({ group, boxes, addBox, tickers }: Ctx, p: PropDef, brand: Br
       return;
     }
   }
+}
+
+/** A chair facing `yaw` (the way the sitter looks): seat, back, legs; office chairs get a star base. Walk-through, so tables stay reachable. */
+function chairMesh(x: number, z: number, yaw: number, color: string, office: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const mat = toon(color);
+  const metal = toon('#4a4e57');
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.48), mat);
+  seat.position.y = 0.45;
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.07), mat);
+  back.position.set(0, 0.74, 0.24);
+  back.rotation.x = 0.08;
+  g.add(seat, back);
+  if (office) {
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.36, 8), metal);
+    post.position.y = 0.23;
+    g.add(post);
+    for (let i = 0; i < 5; i++) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), metal);
+      const a = (i / 5) * Math.PI * 2;
+      leg.position.set(Math.sin(a) * 0.15, 0.05, Math.cos(a) * 0.15);
+      leg.rotation.y = a;
+      g.add(leg);
+    }
+  } else {
+    for (const [lx, lz] of [[-0.21, -0.2], [0.21, -0.2], [-0.21, 0.2], [0.21, 0.2]] as Array<[number, number]>) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.04), metal);
+      leg.position.set(lx, 0.21, lz);
+      g.add(leg);
+    }
+  }
+  g.position.set(x, 0, z);
+  // The sitter faces -z in chair space when yaw is 0, like the camera.
+  g.rotation.y = yaw;
+  return g;
+}
+
+/**
+ * The view out of the windows: a tidy, modern science park. Mown lawns with
+ * paths, a lake, rows of trees, and low glass-and-timber lab buildings set
+ * well back, all drawn procedurally and the same for everybody.
+ */
+function buildSciencePark(group: THREE.Group, around: Rect, seed: number) {
+  const rnd = mulberry(seed);
+  const cx = (around.minX + around.maxX) / 2;
+  const cz = (around.minZ + around.maxZ) / 2;
+  const SIZE = 260;
+  // Lawn with paths and a lake, as one big texture.
+  const lawn = canvasTexture(1024, 1024, (c, w, h) => {
+    c.fillStyle = '#7fb069';
+    c.fillRect(0, 0, w, h);
+    // Mowing stripes.
+    for (let y = 0; y < h; y += 16) {
+      c.fillStyle = (y / 16) % 2 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.04)';
+      c.fillRect(0, y, w, 16);
+    }
+    const px = (m: number) => (m / SIZE + 0.5) * w;
+    const len = (m: number) => (m / SIZE) * w;
+    // The lake, south-west of the building.
+    c.fillStyle = '#5fa8c7';
+    c.beginPath();
+    c.ellipse(px(-38), px(46), len(22), len(14), 0.3, 0, Math.PI * 2);
+    c.fill();
+    c.strokeStyle = '#d8d2c2';
+    c.lineWidth = 6;
+    c.stroke();
+    // Paths: a ring around the building and spokes out to the labs.
+    c.strokeStyle = '#e4ddcc';
+    c.lineWidth = 10;
+    c.strokeRect(px(around.minX - 6 - cx), px(around.minZ - 6 - cz), len(around.maxX - around.minX + 12), len(around.maxZ - around.minZ + 12));
+    c.lineWidth = 8;
+    for (const [x0, z0, x1, z1] of [[0, -30, 0, -120], [0, 30, 10, 120], [-40, 0, -120, -6], [40, 0, 120, 8], [30, -30, 90, -90], [-30, 30, -80, 90]]) {
+      c.beginPath();
+      c.moveTo(px(x0!), px(z0!));
+      c.quadraticCurveTo(px((x0! + x1!) / 2 + 8), px((z0! + z1!) / 2 - 8), px(x1!), px(z1!));
+      c.stroke();
+    }
+  });
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(SIZE, SIZE), new THREE.MeshBasicMaterial({ map: lawn }));
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.set(cx, -0.03, cz);
+  group.add(ground);
+
+  const outside = (x: number, z: number, margin: number) => x < around.minX - margin || x > around.maxX + margin || z < around.minZ - margin || z > around.maxZ + margin;
+
+  // Lab buildings: low, wide, glass fronts with timber fins and green roofs.
+  const facade = (tint: string) =>
+    canvasTexture(256, 128, (c, w, h) => {
+      c.fillStyle = tint;
+      c.fillRect(0, 0, w, h);
+      for (let y = 8; y < h - 6; y += 30) {
+        c.fillStyle = 'rgba(30,60,80,0.55)';
+        c.fillRect(0, y, w, 20);
+        c.fillStyle = 'rgba(255,255,255,0.35)';
+        c.fillRect(0, y, w, 3);
+      }
+      for (let x = 0; x < w; x += 18) {
+        c.fillStyle = 'rgba(181,140,96,0.85)';
+        c.fillRect(x, 0, 4, h);
+      }
+    });
+  const tints = ['#e9eef0', '#dfe7e3', '#eef0ea', '#e2e8ee'];
+  const mats = tints.map((t) => toon('#ffffff', { map: facade(t) }));
+  const roof = toon('#8fae7a');
+  let placed = 0;
+  for (let tries = 0; tries < 200 && placed < 18; tries++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = 45 + rnd() * 55;
+    const x = cx + Math.cos(a) * dist;
+    const z = cz + Math.sin(a) * dist;
+    if (Math.hypot(x - (cx - 38), z - (cz + 46)) < 28) continue; // not in the lake
+    const w = 14 + rnd() * 18;
+    const d = 10 + rnd() * 10;
+    const h = 7 + rnd() * 10;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mats[placed % mats.length]!);
+    b.position.set(x, h / 2, z);
+    b.rotation.y = Math.round(a / (Math.PI / 2)) * (Math.PI / 2) + (rnd() - 0.5) * 0.3;
+    const r = new THREE.Mesh(new THREE.BoxGeometry(w + 0.6, 0.5, d + 0.6), roof);
+    r.position.set(0, h / 2 + 0.25, 0);
+    b.add(r);
+    group.add(b);
+    placed++;
+  }
+
+  // Trees: lots of them, so instanced (two draw calls).
+  const trunks: THREE.Matrix4[] = [];
+  const crowns: Array<{ m: THREE.Matrix4; c: THREE.Color }> = [];
+  const leaf = [new THREE.Color('#4f8a4b'), new THREE.Color('#5f9c55'), new THREE.Color('#3f7a46'), new THREE.Color('#6aa35c')];
+  const addTree = (x: number, z: number, k: number) => {
+    trunks.push(new THREE.Matrix4().compose(new THREE.Vector3(x, 1.2 * k, z), new THREE.Quaternion(), new THREE.Vector3(k, k, k)));
+    const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rnd() * 6, 0));
+    crowns.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 3.4 * k, z), q, new THREE.Vector3(k, k * 1.15, k)), c: leaf[Math.floor(rnd() * leaf.length)]! });
+  };
+  // An avenue of trees along the ring path, and loose groups further out.
+  for (let x = around.minX - 10; x <= around.maxX + 10; x += 9) {
+    addTree(x, around.minZ - 11, 0.9 + rnd() * 0.3);
+    addTree(x + 4, around.maxZ + 11, 0.9 + rnd() * 0.3);
+  }
+  for (let z = around.minZ - 2; z <= around.maxZ + 2; z += 9) {
+    addTree(around.minX - 11, z, 0.9 + rnd() * 0.3);
+    addTree(around.maxX + 11, z + 4, 0.9 + rnd() * 0.3);
+  }
+  for (let i = 0; i < 70; i++) {
+    const a = rnd() * Math.PI * 2;
+    const dist = 22 + rnd() * 80;
+    const x = cx + Math.cos(a) * dist;
+    const z = cz + Math.sin(a) * dist;
+    if (!outside(x, z, 14) || Math.hypot(x - (cx - 38), z - (cz + 46)) < 24) continue;
+    addTree(x, z, 0.8 + rnd() * 0.7);
+  }
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.25, 2.4, 6), toon('#7a5a40'), trunks.length);
+  trunks.forEach((m, i) => trunk.setMatrixAt(i, m));
+  const crown = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1.7, 0), toon('#ffffff'), crowns.length);
+  crowns.forEach(({ m, c }, i) => {
+    crown.setMatrixAt(i, m);
+    crown.setColorAt(i, c);
+  });
+  group.add(trunk, crown);
 }
 
 /** Wooden floorboards (rooftop decking, bunker canteen). */

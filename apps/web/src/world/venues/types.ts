@@ -26,7 +26,13 @@ export type FloorStyle =
   | { type: 'boards'; a: string; b: string; tile?: number }
   | { type: 'none' };
 
-export type WallStyle = { type: 'panel'; base: string; stripe: string } | { type: 'plain'; color: string } | { type: 'glass' } | { type: 'rail'; color: string };
+export type WallStyle =
+  | { type: 'panel'; base: string; stripe: string }
+  | { type: 'plain'; color: string }
+  | { type: 'glass' }
+  | { type: 'rail'; color: string }
+  /** An outside wall that is mostly window: a sill, floor-to-ceiling glass with mullions, and a header. */
+  | { type: 'window'; frame: string; sill: string };
 
 export interface WallSide {
   /** Gaps in the wall, as [from, to] along the wall (x for minZ/maxZ sides, z for minX/maxX). */
@@ -38,6 +44,8 @@ export interface WallSide {
   /** Fill above doorways from this height up to the wall's top. */
   lintel?: number;
   style?: WallStyle;
+  /** Wall thickness in metres (default 0.5); cubicle partitions are thin. */
+  thick?: number;
 }
 
 export interface StageDef {
@@ -66,6 +74,17 @@ export interface BreakoutDef {
   /** A table and rug in the middle. */
   table?: boolean;
   rug?: string;
+  /** Whiteboard and screen sizes (width in metres) and how high their bottom edge hangs. Default: as big as fits, up to 2.9 m, at 1.85 m centre. */
+  boardWidth?: number;
+  screenWidth?: number;
+  panelBottom?: number;
+  /** Text on the idle screen; rooms that share one (cubicles) share the texture. */
+  idleLabel?: string;
+  /**
+   * The chairperson's spot, like the podium's presenter ring: a glowing ring
+   * where whoever calls a meeting in this room stands, facing `yaw`.
+   */
+  lead?: { x: number; z: number; yaw: number };
 }
 
 export interface RoomDef {
@@ -104,7 +123,18 @@ export type PropDef =
   | { type: 'arcadeCabinet'; x: number; z: number; rotY?: number; color: string }
   | { type: 'neon'; text: string; color: string; x: number; y: number; z: number; rotY?: number; w: number; h: number }
   | { type: 'highScore'; x: number; y: number; z: number; rotY?: number; w: number }
-  | { type: 'kiosk'; x: number; z: number; rotY?: number };
+  | { type: 'kiosk'; x: number; z: number; rotY?: number }
+  /** A chair you can sit on (right-click or tap it). `yaw` is the way the sitter faces. */
+  | { type: 'chair'; x: number; z: number; yaw: number; color?: string; office?: boolean }
+  | { type: 'roundTable'; x: number; z: number; r: number; color?: string }
+  /** A low coffee table. */
+  | { type: 'coffeeTable'; rect: Rect; color?: string }
+  /** Ceiling over a rectangle, with light panels. */
+  | { type: 'ceiling'; rect: Rect; y: number; color?: string }
+  /** The view through the windows: lawns, paths, trees, a lake and modern lab buildings around the building's footprint. */
+  | { type: 'sciencePark'; around: Rect; seed?: number }
+  /** An espresso machine on a counter. */
+  | { type: 'espresso'; x: number; y: number; z: number; rotY?: number };
 
 /** An exhibitor booth slot. The booth opens onto the side it faces. */
 export interface BoothSlot {
