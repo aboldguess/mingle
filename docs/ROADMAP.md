@@ -454,7 +454,8 @@ bowl) and Wingmate matchmaking (interest tags, paired goals, private waves).
 - **500+ attendees**: interest management (only receive video and movement from people near you),
   overflow instances of the same venue with a "find my friends" hop between them, and stage
   broadcast to large audiences.
-- **Phones and tablets**: touch controls, a simplified HUD, and portrait-friendly layout.
+- **Phones and tablets**: touch controls, a simplified HUD, and portrait-friendly layout. Started:
+  labelled Move and Look sticks, and a short side bar with the rest under ⋯ More (2026-12-12).
 - **Accessibility**: keyboard-only play, screen-reader friendly HUD, reduced motion, colour-blind
   safe palettes, a "map mode" 2D view for anyone who finds 3D movement hard.
 - **Recordings and replays** of talks (LiveKit Egress), shown on the event page afterwards.

@@ -76,6 +76,8 @@ async function expectFits(page, label) {
     await p.setInputFiles('input[type=file][accept*=pdf]', deck);
     await p.waitForSelector('.slide-bar:has-text("Slide 1 of")', { timeout: 60000 });
     // dispatchEvent: on a phone the HUD layout is someone else's business here.
+    // Phones keep Front row under ⋯ More.
+    if (!(await p.locator('.hud-btn:has-text("Front row")').count())) await p.locator('.hud-btn:has-text("More")').dispatchEvent('click');
     await p.locator('.hud-btn:has-text("Front row")').dispatchEvent('click');
     await p.waitForSelector('.front-row canvas');
     await expectFits(p, run.name);

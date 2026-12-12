@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { World } from './engine';
 
 /**
- * Phones and tablets get touch controls: a thumbstick to walk, drag the view to look,
+ * Phones and tablets get touch controls: a Move stick to walk, a Look stick (or drag the view) to look,
  * tap the view for confetti. Decided once per visit from the primary pointer;
  * `?touch=1` or `?touch=0` in the URL forces it either way (handy for testing).
  */
@@ -32,8 +32,12 @@ export function saveAdvancedTouch(on: boolean) {
 const RADIUS = 46; // how far the knob travels, CSS px
 const DEADZONE = 0.14;
 
-/** The walking stick, bottom left. Push up to walk, down to back up, sideways to turn (or strafe). */
-export function Thumbstick({ world, advanced }: { world: () => World | null; advanced: boolean }) {
+/**
+ * The two on-screen sticks. Move, bottom left: push up to walk, down to back up, sideways to turn
+ * (or strafe, with advanced controls). Look, bottom right: turn and look up and down.
+ */
+export function Thumbstick({ world, advanced, kind = 'move' }: { world: () => World | null; advanced: boolean; kind?: 'move' | 'look' }) {
+  const axes = (w: World) => (kind === 'look' ? w.lookStick : w.stick);
   const baseRef = useRef<HTMLDivElement>(null);
   const pointer = useRef<number | null>(null);
   const [knob, setKnob] = useState({ x: 0, y: 0 });
@@ -45,8 +49,8 @@ export function Thumbstick({ world, advanced }: { world: () => World | null; adv
     setKnob({ x: 0, y: 0 });
     const w = world();
     if (w) {
-      w.stick.x = 0;
-      w.stick.y = 0;
+      axes(w).x = 0;
+      axes(w).y = 0;
     }
   };
   // Never leave the player walking off on their own if we unmount mid-push.
@@ -68,23 +72,24 @@ export function Thumbstick({ world, advanced }: { world: () => World | null; adv
     const ax = dx / RADIUS;
     const ay = -dy / RADIUS;
     const mag = Math.hypot(ax, ay);
+    const a = axes(w);
     if (mag < DEADZONE) {
-      w.stick.x = 0;
-      w.stick.y = 0;
+      a.x = 0;
+      a.y = 0;
       return;
     }
     // Rescale past the deadzone so small pushes still creep.
     const k = (mag - DEADZONE) / (1 - DEADZONE) / mag;
-    w.stick.x = ax * k;
-    w.stick.y = ay * k;
+    a.x = ax * k;
+    a.y = ay * k;
   };
 
   return (
     <div
       ref={baseRef}
-      className={`thumbstick ${active ? 'active' : ''}`}
+      className={`thumbstick thumbstick-${kind} ${active ? 'active' : ''}`}
       role="application"
-      aria-label={advanced ? 'Move: push to walk and strafe' : 'Move: push up to walk, sideways to turn'}
+      aria-label={kind === 'look' ? 'Look: push to turn and look up and down' : advanced ? 'Move: push to walk and strafe' : 'Move: push up to walk, sideways to turn'}
       onPointerDown={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -99,6 +104,7 @@ export function Thumbstick({ world, advanced }: { world: () => World | null; adv
       onLostPointerCapture={() => pointer.current !== null && release()}
     >
       <span className="thumbstick-ring" aria-hidden />
+      <span className="thumbstick-label" aria-hidden>{kind === 'look' ? 'Look' : 'Move'}</span>
       <span className="thumbstick-knob" style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }} aria-hidden />
     </div>
   );

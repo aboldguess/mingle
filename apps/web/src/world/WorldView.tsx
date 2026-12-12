@@ -75,10 +75,10 @@ const EMOTES = ['👋', '👏', '😂', '❤️', '💡', '🎉'];
 const TIPS = [
   { id: 'move', text: 'Walk with W A S D and look around with the mouse.', touch: 'Walk with the stick, bottom left. Drag the view to look around.' },
   { id: 'talk', text: 'Walk up to someone to talk: voices get louder as you get closer.', touch: 'Walk up to someone to talk: voices get louder as you get closer.' },
-  { id: 'front', text: 'Keynotes are through the big doors. Press F from anywhere for a front-row view.', touch: 'Keynotes are through the big doors. Tap 🎬 from anywhere for a front-row view.' },
-  { id: 'card', text: 'Stand near someone and press E to give them your business card.', touch: 'Stand near someone and tap 🤝 to give them your business card.' },
+  { id: 'front', text: 'Keynotes are through the big doors. Press F from anywhere for a front-row view.', touch: 'Keynotes are through the big doors. Front row under ⋯ More shows it from anywhere.' },
+  { id: 'card', text: 'Stand near someone and press E to give them your business card.', touch: 'Stand near someone and tap ⋯ More → Give card to hand them your business card.' },
   { id: 'pods', text: 'The glass pods in the back corners are soundproof, with a shared whiteboard (B) inside.', touch: 'The glass pods in the back corners are soundproof, with a shared whiteboard inside.' },
-  { id: 'more', text: 'Under More: live captions, voice levelling and body language (7 nod, 8 wave, 9 lean in, 0 shrug).', touch: 'Under ⋯ More: captions, body language and advanced controls (strafe, look up and down).' },
+  { id: 'more', text: 'Under More: live captions, voice levelling and body language (7 nod, 8 wave, 9 lean in, 0 shrug).', touch: 'Under ⋯ More: people, cards, map, captions, body language and advanced controls.' },
 ] as const;
 type TipId = (typeof TIPS)[number]['id'];
 
@@ -163,6 +163,8 @@ function Venue(props: WorldViewProps) {
 
   const cardsKey = `mingle.cards.${props.code ?? 'demo'}`;
   const [locked, setLocked] = useState(false);
+  // Desktop control reminders: each one fades a moment after you first use it.
+  const [helpers, setHelpers] = useState({ keys: false, look: false });
   /** Phone or tablet: thumbstick, drag-to-look and a slim side bar instead of the bottom bar. */
   const [touch] = useState(isTouchDevice);
   const [advancedTouch, setAdvancedTouch] = useState(loadAdvancedTouch);
@@ -1277,6 +1279,35 @@ function Venue(props: WorldViewProps) {
   // Touch: drag the view to look, tap it for confetti.
   const getWorld = useCallback(() => worldRef.current, []);
   useTouchLook(containerRef, getWorld, touch, () => worldRef.current?.fire());
+
+  // Desktop helpers: walking with the keys, or looking with the mouse, retires its reminder.
+  useEffect(() => {
+    if (touch || (helpers.keys && helpers.look)) return;
+    const walkKeys = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+    let moved = 0;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      if (walkKeys.has(e.code)) setHelpers((h) => (h.keys ? h : { ...h, keys: true }));
+    };
+    const onMouse = (e: MouseEvent) => {
+      if (!document.pointerLockElement) return;
+      moved += Math.abs(e.movementX) + Math.abs(e.movementY);
+      if (moved > 120) setHelpers((h) => (h.look ? h : { ...h, look: true }));
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousemove', onMouse);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousemove', onMouse);
+    };
+  }, [touch, helpers.keys, helpers.look]);
+  const [helpersGone, setHelpersGone] = useState(false);
+  useEffect(() => {
+    if (!helpers.keys || !helpers.look) return;
+    const t = setTimeout(() => setHelpersGone(true), 2000);
+    return () => clearTimeout(t);
+  }, [helpers.keys, helpers.look]);
   const toggleAdvancedTouch = () => {
     const on = !advancedTouch;
     setAdvancedTouch(on);
@@ -1416,7 +1447,15 @@ function Venue(props: WorldViewProps) {
 
   const secondsLeft = useCountdown(props.planLimitEndsAt ?? null);
   const recentChat = chat.filter((c) => chatOpen || Date.now() - c.at < 12000).slice(-6);
-  const tip = TIPS.find((t) => !tipsDone.includes(t.id));
+  // The walking tip would only repeat the labelled sticks (phones) or the key and mouse helpers (desktop).
+  const tip = TIPS.find((t) => !tipsDone.includes(t.id) && t.id !== 'move');
+  // Phones have little room, so each tip bows out on its own after a while.
+  const tipId = tip?.id;
+  useEffect(() => {
+    if (!touch || !tipId || showHelp) return;
+    const t = setTimeout(() => doneTip(tipId), 9000);
+    return () => clearTimeout(t);
+  }, [touch, tipId, showHelp, doneTip]);
 
   // Everyone in the venue, for the people panel.
   const world = worldRef.current;
@@ -1474,6 +1513,22 @@ function Venue(props: WorldViewProps) {
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
+
+  const toggleView = () => {
+    if (worldRef.current) worldRef.current.thirdPerson = !worldRef.current.thirdPerson;
+  };
+  // The everyday buttons. Desktop shows them in the bottom bar; phones tuck them into ⋯ More
+  // so the view stays clear (mic, camera, chat and reactions stay on the side bar).
+  const quickActions: { id: string; icon: string; label: string; title: string; on?: boolean; run: () => void }[] = [
+    { id: 'front', icon: '🎬', label: 'Front row', title: 'Front-row view of the big screen (F)', on: frontRow, run: toggleFrontRow },
+    { id: 'people', icon: '👥', label: `People ${people.length}`, title: 'People (Tab)', on: panel === 'people', run: () => togglePanel('people') },
+    { id: 'chat', icon: '💬', label: 'Chat', title: 'Chat (Enter)', on: chatOpen, run: openChat },
+    { id: 'wingmate', icon: '💘', label: `Wingmate${waves.incoming.size ? ` ${waves.incoming.size}` : ''}`, title: 'Wingmate: who should I meet? (J)', on: panel === 'wingmate', run: () => togglePanel('wingmate') },
+    { id: 'cards', icon: '🪪', label: `Cards ${cards.length || ''}`, title: 'Business cards: E to give yours, K to view', on: panel === 'cards', run: () => togglePanel('cards') },
+    ...(touch ? [{ id: 'give', icon: '🤝', label: 'Give card', title: 'Give your card to the person next to you', run: giveCard }] : []),
+    { id: 'hand', icon: '✋', label: handUp ? 'Lower hand' : 'Raise hand', title: 'Raise hand (R)', on: handUp, run: toggleHand },
+    ...(touch ? [{ id: 'view', icon: '👀', label: thirdPerson ? 'First person' : 'Third person', title: 'Switch first/third person', on: thirdPerson, run: toggleView }] : []),
+  ];
 
   return (
     <div className={`world ${touch ? 'touch' : ''}`} onMouseDown={resumeAudio} onTouchEnd={resumeAudio} data-splatted={timesSplatted}>
@@ -1619,13 +1674,10 @@ function Venue(props: WorldViewProps) {
           <span className="hud-sep" />
           {(!touch || zone === 'stage' || sharing) && <button className={`hud-btn ${sharing ? 'on' : ''}`} onClick={toggleShare} disabled={!sharing && zone !== 'stage'} title={zone === 'stage' ? 'Share your screen on the big screen (P)' : 'Walk onto the stage to share your screen'}>🖥️<span>{sharing ? 'Stop share' : 'Share'}</span></button>}
           {(!touch || activeScreen) && <button className={`hud-btn ${libraryOpen ? 'on' : ''}`} onClick={toggleLibrary} disabled={!activeScreen} title={activeScreen ? 'Slides and files for this screen (L)' : 'Step up to the podium, or into a pod, to show slides'}>📑<span>Slides</span></button>}
-          <button className={`hud-btn ${frontRow ? 'on' : ''}`} onClick={toggleFrontRow} title="Front-row view of the big screen (F)">🎬<span>Front row</span></button>
-          <button className={`hud-btn ${panel === 'people' ? 'on' : ''}`} onClick={() => togglePanel('people')} title="People (Tab)">👥<span>People {people.length}</span></button>
-          <button className={`hud-btn ${chatOpen ? 'on' : ''}`} onClick={openChat} title="Chat (Enter)">💬<span>Chat</span></button>
-          <button className={`hud-btn ${panel === 'wingmate' ? 'on' : ''}`} onClick={() => togglePanel('wingmate')} title="Wingmate: who should I meet? (J)">💘<span>Wingmate{waves.incoming.size ? ` ${waves.incoming.size}` : ''}</span></button>
-          <button className={`hud-btn ${panel === 'cards' ? 'on' : ''}`} onClick={() => togglePanel('cards')} title="Business cards: E to give yours, K to view">🪪<span>Cards {cards.length || ''}</span></button>
-          {touch && <button className="hud-btn" onClick={giveCard} title="Give your card to the person next to you">🤝<span>Give card</span></button>}
-          <button className={`hud-btn ${handUp ? 'on' : ''}`} onClick={toggleHand} title="Raise hand (R)">✋<span>{handUp ? 'Lower' : 'Raise'}</span></button>
+          {!touch && quickActions.map((a) => (
+            <button key={a.id} className={`hud-btn ${a.on ? 'on' : ''}`} onClick={a.run} title={a.title}>{a.icon}<span>{a.label}</span></button>
+          ))}
+          {touch && <button className={`hud-btn ${chatOpen ? 'on' : ''}`} onClick={openChat} title="Chat">💬<span>Chat</span></button>}
           <span className="hud-sep" />
           {touch ? (
             <div className="hud-more">
@@ -1651,12 +1703,19 @@ function Venue(props: WorldViewProps) {
               <div className="hud-menu" role="menu">
                 {touch && (
                   <>
+                    <div className="menu-grid">
+                      {quickActions.filter((a) => a.id !== 'chat').map((a) => (
+                        <button key={a.id} className={`hud-btn ${a.on ? 'on' : ''}`} onClick={() => { setMenuOpen(false); a.run(); }} title={a.title}>{a.icon}<span>{a.label}</span></button>
+                      ))}
+                      <button className={`hud-btn ${mapOpen ? 'on' : ''}`} onClick={() => { setMenuOpen(false); setMapOpen((m) => !m); }} title="Map: tap it to teleport">🗺️<span>Map</span></button>
+                      {props.isHost && props.onEndForAll && <button className="hud-btn danger" onClick={props.onEndForAll} title="End the event for everyone">⏹️<span>End all</span></button>}
+                    </div>
                     <div className="menu-title">Controls</div>
                     <label className="toggle">
                       Advanced controls (strafe, look up and down)
                       <input type="checkbox" checked={advancedTouch} onChange={toggleAdvancedTouch} />
                     </label>
-                    <div className="hint">{advancedTouch ? 'The stick strafes; drag the view to look in any direction.' : 'The stick walks and turns; drag the view to turn.'}</div>
+                    <div className="hint">{advancedTouch ? 'Move strafes; the Look stick or a drag on the view looks in any direction.' : 'Move walks and turns; the Look stick turns and looks up and down, and the view levels out when you let go.'}</div>
                     <button className="btn btn-sm" onClick={() => { setShowHelp(true); setMenuOpen(false); }}>How to play</button>
                     {props.code && <button className="btn btn-sm" onClick={copyLink}>{copied ? 'Link copied' : 'Copy invite link'}</button>}
                   </>
@@ -1680,14 +1739,38 @@ function Venue(props: WorldViewProps) {
               </div>
             )}
           </div>
-          {touch && <button className={`hud-btn ${mapOpen ? 'on' : ''}`} onClick={() => setMapOpen((m) => !m)} title="Map: tap it to teleport">🗺️<span>Map</span></button>}
-          <button className={`hud-btn ${thirdPerson ? 'on' : ''}`} onClick={() => worldRef.current && (worldRef.current.thirdPerson = !worldRef.current.thirdPerson)} title="Switch first/third person (V)">👀<span>View</span></button>
-          {props.isHost && props.onEndForAll && <button className="hud-btn danger" onClick={props.onEndForAll} title="End the event for everyone">⏹️<span>End all</span></button>}
+          {!touch && <button className={`hud-btn ${thirdPerson ? 'on' : ''}`} onClick={toggleView} title="Switch first/third person (V)">👀<span>View</span></button>}
+          {!touch && props.isHost && props.onEndForAll && <button className="hud-btn danger" onClick={props.onEndForAll} title="End the event for everyone">⏹️<span>End all</span></button>}
           <button className="hud-btn leave" onClick={leave} title="Leave">Leave</button>
         </div>
       </div>
 
-      {touch && !showHelp && !frontRow && !board && !menuOpen && !panel && <Thumbstick world={getWorld} advanced={advancedTouch} />}
+      {touch && !showHelp && !frontRow && !board && !menuOpen && !panel && (
+        <>
+          <Thumbstick world={getWorld} advanced={advancedTouch} kind="move" />
+          <Thumbstick world={getWorld} advanced={advancedTouch} kind="look" />
+        </>
+      )}
+
+      {/* Desktop: two small reminders of how to get about, each fading once you've used it. */}
+      {!touch && !showHelp && !frontRow && !chatOpen && !helpersGone && (
+        <div className="control-helpers" aria-hidden>
+          <div className={`control-helper ${helpers.keys ? 'used' : ''}`}>
+            <span className="keycaps"><span /><kbd>W</kbd><span /><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></span>
+            <span className="helper-or">or</span>
+            <span className="keycaps"><span /><kbd>↑</kbd><span /><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd></span>
+            <span className="helper-label">to walk</span>
+          </div>
+          <div className={`control-helper ${helpers.look ? 'used' : ''}`}>
+            <svg className="mouse-icon" viewBox="0 0 24 34" width="20" height="28">
+              <rect x="1.5" y="1.5" width="21" height="31" rx="10.5" fill="none" stroke="currentColor" strokeWidth="2" />
+              <path d="M12 1.5v11M1.5 12.5h21" stroke="currentColor" strokeWidth="2" />
+              <path d="M2.5 12V12a9.5 9.5 0 0 1 9-10v10z" fill="var(--hud-accent)" />
+            </svg>
+            <span className="helper-label">{locked ? 'Move the mouse to look around' : 'Click to look around'}</span>
+          </div>
+        </div>
+      )}
 
       {splat && (
         <div className="splat" key={splat.at}>
@@ -1695,7 +1778,7 @@ function Venue(props: WorldViewProps) {
         </div>
       )}
 
-      {!touch && !locked && !chatOpen && !showHelp && !frontRow && <div className="hud-resume">Click the view to look around · <kbd>H</kbd> help</div>}
+      {!touch && !locked && helpers.look && !chatOpen && !showHelp && !frontRow && <div className="hud-resume">Click the view to look around · <kbd>H</kbd> help</div>}
       {showHelp && !chatOpen && (
         <div className="hud-pause" onClick={(e) => e.target === e.currentTarget && setShowHelp(false)}>
           <div className="pause-card">
@@ -1706,11 +1789,11 @@ function Venue(props: WorldViewProps) {
             </button>
             {touch ? (
               <div className="keys touch-keys">
-                <span>🕹️ Stick, bottom left: push up to walk, sideways to {advancedTouch ? 'strafe' : 'turn'}</span>
-                <span>👆 Drag the view to look around</span>
+                <span>🕹️ Move stick, bottom left: push up to walk, sideways to {advancedTouch ? 'strafe' : 'turn'}</span>
+                <span>🕹️ Look stick, bottom right: turn and look up and down (or drag the view)</span>
                 <span>👉 Tap the view: confetti (lobby only)</span>
-                <span>Buttons on the right: mic, camera, people, chat, cards, map and more</span>
-                <span>⋯ More → Advanced controls to strafe and look up and down</span>
+                <span>Buttons on the right: mic, camera, chat and reactions; everything else is under ⋯ More</span>
+                <span>⋯ More → Advanced controls to strafe with the Move stick</span>
               </div>
             ) : (
             <div className="keys">

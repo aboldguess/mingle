@@ -247,7 +247,7 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 
 /* The slim side bar. */
 .world.touch .hud-buttons {
-  position: absolute; z-index: 6; right: max(6px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); bottom: max(8px, env(safe-area-inset-bottom));
+  position: absolute; z-index: 6; right: max(6px, env(safe-area-inset-right)); top: max(8px, env(safe-area-inset-top)); bottom: auto; max-height: calc(100% - 16px);
   width: 48px; backdrop-filter: none; background: var(--hud-bg-strong); flex-direction: column; flex-wrap: nowrap; justify-content: flex-start; gap: 2px; padding: 3px; border-radius: 14px;
   overflow-y: auto; overflow-x: visible; scrollbar-width: none;
 }
@@ -255,13 +255,18 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .world.touch .hud-buttons .hud-sep { display: none; }
 .world.touch .hud-btn { min-width: 0; width: 40px; min-height: 40px; padding: 2px 0; font-size: 1.15rem; justify-content: center; flex-shrink: 0; }
 .world.touch .hud-btn span { display: none; }
-.world.touch .hud-btn.leave { align-self: auto; padding: 0; font-size: 0.62rem; margin-top: auto; }
+.world.touch .hud-btn.leave { align-self: auto; padding: 0; font-size: 0.62rem; margin-top: 6px; }
 .world.touch .hud-more { position: static; }
-.world.touch .hud-menu { position: fixed; right: calc(max(6px, env(safe-area-inset-right)) + 56px); bottom: max(8px, env(safe-area-inset-bottom)); top: auto; width: min(270px, calc(100vw - 80px)); max-height: calc(100% - 24px); overflow-y: auto; }
+.world.touch .hud-menu { position: fixed; right: calc(max(6px, env(safe-area-inset-right)) + 56px); top: max(8px, env(safe-area-inset-top)); bottom: auto; width: min(270px, calc(100vw - 80px)); max-height: calc(100% - 24px); overflow-y: auto; }
 .hud-emotes { position: fixed; z-index: 7; right: calc(max(6px, env(safe-area-inset-right)) + 56px); top: 50%; transform: translateY(-50%); display: flex; flex-direction: column; gap: 2px; padding: 4px; border-radius: 14px; background: var(--hud-bg-strong); border: 1px solid var(--hud-border); }
 
+/* Under ⋯ More on a phone: the everyday buttons, labelled, in a grid. */
+.menu-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-bottom: 4px; }
+.world.touch .menu-grid .hud-btn { width: auto; min-height: 54px; flex-direction: column; gap: 2px; font-size: 1.2rem; }
+.world.touch .menu-grid .hud-btn span { display: block; font-size: 0.62rem; line-height: 1.1; white-space: nowrap; }
+
 /* Chat, tips and toasts keep clear of the stick and the side bar. */
-.world.touch .hud-chat { bottom: 168px; left: max(8px, env(safe-area-inset-left)); width: calc(100vw - 80px); }
+.world.touch .hud-chat { bottom: 190px; left: max(8px, env(safe-area-inset-left)); width: calc(100vw - 80px); }
 .world.touch .chat-line { font-size: 0.78rem; }
 .world.touch .hud-tip { top: calc(max(8px, env(safe-area-inset-top)) + 30px); bottom: auto; left: calc(50% - 28px); max-width: calc(100vw - 84px); font-size: 0.74rem; padding: 4px 6px 4px 10px; }
 .world.touch .hud-toasts { top: calc(max(8px, env(safe-area-inset-top)) + 72px); left: calc(50% - 28px); width: calc(100vw - 84px); }
@@ -279,22 +284,35 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
   display: block; position: absolute; z-index: 6; left: calc(max(16px, env(safe-area-inset-left)) + 4px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 4px);
   width: 132px; height: 132px; border-radius: 50%; touch-action: none;
 }
+.world.touch .thumbstick-look { left: auto; right: calc(max(16px, env(safe-area-inset-right)) + 4px); }
+.thumbstick-label {
+  position: absolute; left: 50%; top: -22px; transform: translateX(-50%); pointer-events: none;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 255, 255, 0.92);
+  background: rgba(24, 27, 34, 0.55); padding: 1px 8px; border-radius: 999px;
+}
 .thumbstick-ring { position: absolute; inset: 0; border-radius: 50%; background: rgba(24, 27, 34, 0.35); border: 2px solid rgba(255, 255, 255, 0.28); backdrop-filter: blur(3px); }
 .thumbstick-knob { position: absolute; left: 50%; top: 50%; width: 56px; height: 56px; margin: -28px 0 0 -28px; border-radius: 50%; background: rgba(242, 240, 235, 0.82); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35); transition: transform 0.12s ease-out; pointer-events: none; }
 .thumbstick.active .thumbstick-knob { transition: none; background: var(--hud-accent); }
-.thumbstick.active .thumbstick-ring { border-color: rgba(226, 165, 74, 0.6); }
+.thumbstick.active .world.touch .thumbstick-look { left: auto; right: calc(max(16px, env(safe-area-inset-right)) + 4px); }
+.thumbstick-label {
+  position: absolute; left: 50%; top: -22px; transform: translateX(-50%); pointer-events: none;
+  font-size: 0.7rem; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: rgba(255, 255, 255, 0.92);
+  background: rgba(24, 27, 34, 0.55); padding: 1px 8px; border-radius: 999px;
+}
+.thumbstick-ring { border-color: rgba(226, 165, 74, 0.6); }
 
 /* Phone on its side: less height, so everything tightens up. */
 @media (max-height: 480px) {
   .world.touch .hud-btn { width: 36px; min-height: 34px; font-size: 1rem; }
-  .world.touch .hud-buttons { width: auto; display: grid; grid-template-columns: repeat(2, 36px); grid-auto-rows: 36px; align-content: start; }
-  .world.touch .hud-btn.leave { grid-column: span 2; width: auto; }
-  .world.touch .hud-menu, .world.touch .hud-emotes { right: calc(max(6px, env(safe-area-inset-right)) + 92px); }
-  .world.touch .world-panel { right: calc(max(6px, env(safe-area-inset-right)) + 92px); }
-  .world.touch .hud-top-right, .world.touch .selfview { right: calc(max(6px, env(safe-area-inset-right)) + 92px); }
+  .world.touch .hud-buttons { width: 44px; }
+  .world.touch .menu-grid { grid-template-columns: repeat(4, 1fr); }
+  .world.touch .world-panel { right: calc(max(6px, env(safe-area-inset-right)) + 52px); }
+  .world.touch .hud-menu, .world.touch .hud-emotes { right: calc(max(6px, env(safe-area-inset-right)) + 52px); }
+  .world.touch .hud-top-right, .world.touch .selfview { right: calc(max(6px, env(safe-area-inset-right)) + 52px); }
   .world.touch .thumbstick { width: 112px; height: 112px; }
-  .world.touch .hud-chat { bottom: 12px; left: 150px; width: calc(100vw - 220px); }
-  .world.touch .screen-controls { bottom: 12px; left: calc(50% + 20px); width: min(420px, calc(100vw - 280px)); }
+  .world.touch .thumbstick-look { right: calc(max(16px, env(safe-area-inset-right)) + 60px); }
+  .world.touch .hud-chat { bottom: 12px; left: 150px; width: calc(100vw - 340px); }
+  .world.touch .screen-controls { bottom: 12px; left: 50%; width: min(420px, calc(100vw - 340px)); }
 }
 .world.touch .selfview.cam-off { display: none; }
 .world.touch .tip-skip { white-space: nowrap; }
@@ -323,3 +341,13 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .zoom-scope { position: absolute; inset: 0; pointer-events: none; z-index: 3; background: radial-gradient(ellipse at center, transparent 58%, rgb(0 0 0 / 0.35) 80%, rgb(0 0 0 / 0.6) 100%); }
 .zoom-label { position: absolute; top: 64px; left: 50%; transform: translateX(-50%); background: var(--hud-bg); color: var(--hud-text); border: 1px solid var(--hud-border); border-radius: 999px; padding: 4px 12px; font-size: 0.8rem; white-space: nowrap; }
 .zoom-label kbd { font-size: 0.72rem; }
+
+/* ---------- Desktop control helpers ---------- */
+.control-helpers { position: absolute; left: 16px; top: 92px; z-index: 4; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.control-helper { display: flex; align-items: center; gap: 10px; background: var(--hud-bg); border: 1px solid var(--hud-border); border-radius: 12px; padding: 6px 12px 6px 8px; font-size: 0.78rem; opacity: 0.92; transition: opacity 0.8s ease 0.8s, transform 0.8s ease 0.8s; }
+.control-helper.used { opacity: 0; transform: translateX(-12px); }
+.control-helper .keycaps { display: grid; grid-template-columns: repeat(3, 18px); grid-auto-rows: 18px; gap: 2px; }
+.control-helper .keycaps kbd { display: grid; place-items: center; font-size: 0.62rem; padding: 0; min-width: 0; margin: 0; border-radius: 4px; line-height: 1; box-shadow: 0 2px 0 rgba(0, 0, 0, 0.35); }
+.helper-or { opacity: 0.7; font-size: 0.72rem; }
+.control-helper .mouse-icon { color: rgba(255, 255, 255, 0.9); margin: 0 4px; }
+.helper-label { white-space: nowrap; }

@@ -114,6 +114,8 @@ export class World {
   touchMode = false;
   /** The on-screen thumbstick, each axis -1..1: x is right, y is forward. */
   readonly stick = { x: 0, y: 0 };
+  /** The on-screen look stick, each axis -1..1: x turns right, y looks up. */
+  readonly lookStick = { x: 0, y: 0 };
   /**
    * Simple touch controls (default): the stick walks forward/back and turns left/right,
    * and dragging the view only turns. Advanced: the stick strafes and dragging looks up and down too.
@@ -324,6 +326,8 @@ export class World {
     this.keys.clear();
     this.stick.x = 0;
     this.stick.y = 0;
+    this.lookStick.x = 0;
+    this.lookStick.y = 0;
   }
 
   /** Drag-to-look on a touch screen, in CSS pixels. Up/down only with advanced controls. */
@@ -587,6 +591,12 @@ export class World {
     const st = this.inputEnabled ? this.stick : { x: 0, y: 0 };
     const stickStrafe = this._advancedTouch ? st.x : 0;
     if (!this._advancedTouch) this.yaw -= st.x * Math.abs(st.x) * 2.4 * dt;
+    // The look stick turns, and tilts the view up and down. With simple controls the view
+    // drifts back to level once you let go, so nobody ends up staring at the floor.
+    const ls = this.inputEnabled ? this.lookStick : { x: 0, y: 0 };
+    this.yaw -= ls.x * Math.abs(ls.x) * 2.6 * dt;
+    if (ls.y) this.pitch = THREE.MathUtils.clamp(this.pitch + ls.y * Math.abs(ls.y) * 1.6 * dt, -1.2, 1.2);
+    else if (this.touchMode && !this._advancedTouch && this.pitch) this.pitch = Math.abs(this.pitch) < 0.002 ? 0 : this.pitch * Math.max(0, 1 - 4 * dt);
     const keyFwd = (k.has('KeyW') || k.has('ArrowUp') ? 1 : 0) - (k.has('KeyS') || k.has('ArrowDown') ? 1 : 0);
     const keyStrafe = (k.has('KeyD') ? 1 : 0) - (k.has('KeyA') ? 1 : 0);
     const fwd = THREE.MathUtils.clamp(keyFwd + st.y, -1, 1);

@@ -107,6 +107,8 @@ in the server log, and `./mingle email links` shows it.
 Tips:
 
 - Allow camera and microphone when the browser asks. Click the 3D view to capture the mouse; Esc frees it.
+- On a phone or tablet, the Move stick (bottom left) walks and the Look stick (bottom right) looks around;
+  mic, camera, chat and reactions sit on the side bar, and everything else is under ⋯ More.
 - Browsers only allow cameras on `localhost` or HTTPS. To play with people on other computers, use a
   Cloudflare tunnel ([docs/CLOUDFLARE.md](docs/CLOUDFLARE.md)) or deploy Mingle behind HTTPS
   ([docs/DEPLOYMENT.md](docs/DEPLOYMENT.md)).
