@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, buildIcs, formatWhen, type Meeting } from '../api';
 import { useOrg } from '../components/AppShell';
+import { OpenVenueModal } from '../components/OpenVenueModal';
 import { RegistrationsModal } from '../components/RegistrationsModal';
 import { ScheduleModal } from '../components/ScheduleModal';
 
@@ -22,6 +23,7 @@ export function DashboardPage() {
   const [scope, setScope] = useState<'upcoming' | 'past'>('upcoming');
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
   const [scheduling, setScheduling] = useState(false);
+  const [opening, setOpening] = useState(false);
   const [editing, setEditing] = useState<Meeting | null>(null);
   const [regs, setRegs] = useState<Meeting | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -35,15 +37,6 @@ export function DashboardPage() {
   useEffect(() => {
     load().catch((e) => setError(e.message));
   }, [load]);
-
-  const startNow = async () => {
-    try {
-      const { meeting } = await api<{ meeting: Meeting }>(`/orgs/${orgId}/meetings`, { body: { title: `${details.org.name} mixer` } });
-      navigate(`/m/${meeting.code}`);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  };
 
   const copy = async (m: Meeting) => {
     await navigator.clipboard.writeText(m.eventUrl ?? m.joinUrl);
@@ -63,7 +56,7 @@ export function DashboardPage() {
         <h1 style={{ margin: 0 }}>Events</h1>
         <div className="row">
           <button className="btn" onClick={() => setScheduling(true)}>Schedule</button>
-          <button className="btn btn-primary" onClick={startNow}>Open a venue now</button>
+          <button className="btn btn-primary" onClick={() => setOpening(true)}>Open a venue now</button>
         </div>
       </div>
       {details.org.effectivePlan === 'free' && (
@@ -112,6 +105,7 @@ export function DashboardPage() {
           ))
         )}
       </div>
+      {opening && <OpenVenueModal details={details} onClose={() => setOpening(false)} />}
       {regs && <RegistrationsModal meeting={regs} onClose={() => setRegs(null)} />}
       {editing && (
         <ScheduleModal

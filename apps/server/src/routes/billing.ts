@@ -11,6 +11,7 @@ import {
   addonAvailable,
   doorLimit,
   effectivePlan,
+  eventEntitlements,
   PLAN_IDS,
   PLANS,
   publicAddon,
@@ -22,6 +23,7 @@ import { audit } from '../lib/audit.js';
 import { requireOrgRole, requireUser } from '../lib/auth.js';
 import { badRequest, forbidden, unavailable } from '../lib/errors.js';
 import { effectiveCapacity, entitlementsFor, paidAddons } from '../services/entitlements.js';
+import { venueAllowed, venueById } from '../venues.js';
 import { loadMeeting } from './meetings.js';
 
 export type Interval = 'month' | 'year';
@@ -176,19 +178,31 @@ export const billingRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { code: string } }>('/meetings/:code/addons/checkout', async (req) => {
     const user = requireUser(req);
     const { meeting, org } = await organiserAccess(req.params.code, user);
-    const body = z.object({ addon: z.enum(ADDON_IDS), quantity: z.coerce.number().int().min(1).max(20).default(1) }).parse(req.body ?? {});
+    const body = z
+      .object({
+        addon: z.enum(ADDON_IDS),
+        quantity: z.coerce.number().int().min(1).max(20).default(1),
+        /** Move the event into this venue once the unlock is paid (the "Open a venue now" picker). */
+        venueId: z.string().trim().max(40).optional(),
+      })
+      .parse(req.body ?? {});
     const s = requireStripe();
     const addon = ADDONS[body.addon as AddonId];
     if (!addonAvailable(addon)) throw badRequest(`${addon.name} is coming soon`, 'not_available');
     if (effectivePlan(org) === 'pro') throw badRequest('Your Pro plan already includes everything', 'included');
     if (meeting.status === 'cancelled' || meeting.status === 'ended') throw badRequest('This event has finished', 'event_over');
     const quantity = addon.stackable ? body.quantity : 1;
-    if (!addon.stackable) {
-      const bought = await paidAddons(db, meeting.id);
-      if (bought.some((b) => b.addon === addon.id)) throw badRequest(`This event already has ${addon.name}`, 'already_bought');
+    const bought = await paidAddons(db, meeting.id);
+    if (!addon.stackable && bought.some((b) => b.addon === addon.id)) throw badRequest(`This event already has ${addon.name}`, 'already_bought');
+    if (body.venueId !== undefined) {
+      const venue = venueById(body.venueId);
+      if (!venue) throw badRequest('That venue does not exist', 'unknown_venue');
+      const after = eventEntitlements(effectivePlan(org), [...bought, { addon: addon.id, quantity }]);
+      if (!venueAllowed(venue, after.features)) throw badRequest(`${addon.name} does not include ${venue.name}`, 'venue_locked');
     }
     const customer = await ensureCustomer(db, s, org, user);
-    const metadata = { kind: 'event_addon', orgId: org.id, meetingId: meeting.id, addon: addon.id, quantity: String(quantity) };
+    const metadata: Record<string, string> = { kind: 'event_addon', orgId: org.id, meetingId: meeting.id, addon: addon.id, quantity: String(quantity) };
+    if (body.venueId !== undefined) metadata.venueId = body.venueId;
     const session = await s.checkout.sessions.create({
       mode: 'payment',
       customer,
@@ -231,5 +245,8 @@ export async function markAddonPaid(db: Db, session: Pick<Stripe.Checkout.Sessio
     .set({ status: 'paid', paidAt: new Date() })
     .where(and(eq(eventAddons.stripeSessionId, session.id), eq(eventAddons.status, 'pending')))
     .returning();
+  // The organiser picked a locked venue: now it's paid for, move the event there.
+  const venue = venueById(session.metadata.venueId);
+  if (row && venue) await db.update(meetings).set({ venueId: venue.id }).where(eq(meetings.id, row.meetingId));
   return row ?? null;
 }

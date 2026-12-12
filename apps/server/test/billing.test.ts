@@ -161,6 +161,34 @@ describe('event unlocks', () => {
     expect(purchases.data.purchases).toMatchObject([{ addon: 'delegates_50', amountPence: 1800, eventCode: m.code }]);
   });
 
+  it('opens a locked venue once its unlock is paid (the "Open a venue now" picker)', async () => {
+    const { client, orgId } = await signUp(ctx.app);
+    const m = await eventFor(client, orgId);
+    vi.spyOn(ctx.stripe.customers, 'create').mockResolvedValue({ id: `cus_${orgId.slice(0, 6)}` } as never);
+    const createSession = vi
+      .spyOn(ctx.stripe.checkout.sessions, 'create')
+      .mockResolvedValue({ id: `cs_venue_${orgId}`, url: 'https://checkout.stripe.test/venue' } as never);
+    // Only an unlock that includes the venue can carry it, and only a real venue.
+    expect((await client.post(`/api/meetings/${m.code}/addons/checkout`, { addon: 'debrief', venueId: 'arcade' })).data.error.code).toBe('venue_locked');
+    expect((await client.post(`/api/meetings/${m.code}/addons/checkout`, { addon: 'premium_venue', venueId: 'moon' })).data.error.code).toBe('unknown_venue');
+
+    const res = await client.post(`/api/meetings/${m.code}/addons/checkout`, { addon: 'premium_venue', venueId: 'arcade' });
+    expect(res.statusCode).toBe(200);
+    const args = createSession.mock.calls.at(-1)![0]!;
+    expect(args.metadata).toMatchObject({ kind: 'event_addon', addon: 'premium_venue', venueId: 'arcade' });
+
+    // Still in The Atrium until Stripe says it was paid.
+    expect((await client.get(`/api/meetings/${m.code}`)).data.meeting.venueId).toBe('atrium');
+    const paid = {
+      id: `evt_venue_${orgId}`,
+      object: 'event',
+      type: 'checkout.session.completed',
+      data: { object: { id: `cs_venue_${orgId}`, object: 'checkout.session', mode: 'payment', payment_status: 'paid', metadata: args.metadata } },
+    };
+    expect((await signedWebhook(paid)).statusCode).toBe(200);
+    expect((await client.get(`/api/meetings/${m.code}`)).data.meeting.venueId).toBe('arcade');
+  });
+
   it("caps public registration at the plan's delegate limit", async () => {
     const { client, orgId } = await signUp(ctx.app);
     const res = await client.post(`/api/orgs/${orgId}/meetings`, { title: 'Huge', capacity: 500 });
