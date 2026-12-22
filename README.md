@@ -127,12 +127,14 @@ npm run dev                              # API on :3000, web app with hot reload
 ```
 
 Tests: `npm test` (API integration tests need Postgres), `npm run typecheck`, and the two-browser
-smoke test `BASE_URL=http://localhost:5173 node e2e/venue.smoke.cjs`.
+smoke test `BASE_URL=http://localhost:5173 node e2e/venue.smoke.cjs`. `e2e/builder.smoke.cjs` does the
+same for the venue builder.
 
 ## Project layout
 
 ```
 apps/web/src/world   The 3D venue: engine, venue builder, avatars, bots, LiveKit glue, HUD
+apps/web/src/builder The venue builder: a 3D model you lay out and walk into (docs/VENUE_BUILDER.md)
 apps/web/src/pages   Landing page, solo demo, event entry, dashboard, team, billing
 apps/server          Fastify API, Postgres schema and migrations, integration tests
 deploy/              LiveKit development config

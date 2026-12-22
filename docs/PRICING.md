@@ -51,6 +51,7 @@ venue and catering.
 | Event length | No limit | No limit | No limit |
 | Breakout rooms with whiteboard | 2 | 6 | No limit |
 | Venues | The Atrium (standard) | All standard venues | All venues, including premium |
+| Venue builder: design your own venue ([VENUE_BUILDER.md](VENUE_BUILDER.md)) | Build, walk round and share | Build, walk round and share | Also save venues and hold events in them |
 | Slides on the big screen (PDF and PowerPoint) | Yes | Yes | Yes |
 | Podium and breakout-room screen controls | Yes | Yes | Yes |
 | Whiteboards | Yes | Yes | Yes |
@@ -85,7 +86,7 @@ changes. They stack, and they never expire for that event. Pro needs none of the
 | Premium venue | £9 | Use any premium venue for this event. |
 
 The server offers only unlocks that are built on this server: an unlock for a feature that does not
-exist yet (for example premium venues today) is shown as "coming soon" and cannot be bought.
+exist yet is shown as "coming soon" and cannot be bought.
 
 Why these numbers: every unlock is under £10 so it feels like a coffee-round decision, the Event
 Pass for 200 costs about one and a half months of Host so subscribing is the better deal for

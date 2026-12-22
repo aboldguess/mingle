@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Meeting } from '../api';
 import { useOrg } from './AppShell';
-import { VenuePicker } from './VenuePicker';
-import { getVenueDef } from '../world/venues';
+import { findVenueDef, tryVenueUrl, useOwnVenues, VenuePicker } from './VenuePicker';
 
 interface ExhibitorRow {
   slot: string;
@@ -80,7 +79,9 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
   const [tab, setTab] = useState<'basics' | 'page' | 'people'>('basics');
   const fileRef = useRef<HTMLInputElement>(null);
   const zones = useMemo(() => timeZones(form.timeZone), [form.timeZone]);
-  const boothSlots = getVenueDef(form.venueId).booths ?? [];
+  const { own } = useOwnVenues(orgId);
+  const venue = findVenueDef(form.venueId, own);
+  const boothSlots = venue.booths ?? [];
   // Exhibitors: one row per booth slot in the venue; an empty name leaves the booth free.
   const [exhibitors, setExhibitors] = useState<Record<string, ExhibitorRow>>({});
   const [exhibitorsLoaded, setExhibitorsLoaded] = useState(!editing);
@@ -179,8 +180,8 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
           </label>
           <div className="stack" style={{ gap: '0.4rem' }}>
             <span className="small" style={{ fontWeight: 500 }}>Venue</span>
-            <VenuePicker value={form.venueId} onChange={(venueId) => setForm({ ...form, venueId })} features={details.plan.features} planName={details.plan.name} />
-            <a className="small" href={`/play?venue=${form.venueId}`} target="_blank" rel="noreferrer">Walk around it first (opens a solo demo)</a>
+            <VenuePicker value={form.venueId} onChange={(venueId) => setForm({ ...form, venueId })} features={details.plan.features} planName={details.plan.name} own={own} orgId={orgId} />
+            <a className="small" href={tryVenueUrl(orgId, form.venueId)} target="_blank" rel="noreferrer">Walk around it first</a>
           </div>
           <label>
             Interest tags for Wingmate <span className="small muted">(comma separated, up to 20; delegates pick five and get matched on them)</span>
@@ -247,7 +248,7 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
           {boothSlots.length > 0 && (
             <div className="stack" style={{ gap: '0.4rem' }}>
               <span className="small" style={{ fontWeight: 500 }}>
-                Exhibitor booths <span className="muted">({getVenueDef(form.venueId).name} has {boothSlots.length}. Staff run their booth’s TV and 3D models when they stand in it.)</span>
+                Exhibitor booths <span className="muted">({venue.name} has {boothSlots.length}. Staff run their booth’s TV and 3D models when they stand in it.)</span>
               </span>
               {!exhibitorsLoaded ? (
                 <span className="small muted">Loading…</span>

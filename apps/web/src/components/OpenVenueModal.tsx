@@ -1,20 +1,15 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, pounds, type Meeting, type OrgDetails, type PlansResponse } from '../api';
-import { getVenueDef, VENUES } from '../world/venues';
-import { VenuePicker } from './VenuePicker';
+import { VENUES } from '../world/venues';
+import { findVenueDef, tryVenueUrl, useOwnVenues, venueFeature, VenuePicker } from './VenuePicker';
 
 const LAST_VENUE_KEY = 'mingle.lastVenue';
-
-/** The plan feature a venue of this tier needs, or null if every plan has it (mirrors the server's venues.ts). */
-function featureFor(tier: string): string | null {
-  return tier === 'standard' ? 'allVenues' : tier === 'premium' ? 'premiumVenues' : null;
-}
 
 function lastVenue(): string {
   try {
     const id = localStorage.getItem(LAST_VENUE_KEY);
-    if (id && VENUES.some((v) => v.id === id)) return id;
+    if (id && (VENUES.some((v) => v.id === id) || id.startsWith('v_'))) return id;
   } catch {
     // Private mode: just start in The Atrium.
   }
@@ -27,14 +22,20 @@ function lastVenue(): string {
  * (the event opens in The Atrium and moves once Stripe says it's paid), or see
  * the plans. Free venues always open.
  */
-export function OpenVenueModal({ details, onClose }: { details: OrgDetails; onClose: () => void }) {
+export function OpenVenueModal({ details, start, onClose }: { details: OrgDetails; /** Venue to have picked already. */ start?: string; onClose: () => void }) {
   const navigate = useNavigate();
   const orgId = details.org.id;
-  const [venueId, setVenueId] = useState(lastVenue);
+  const [venueId, setVenueId] = useState(() => start ?? lastVenue());
+  const { own, loaded } = useOwnVenues(orgId);
+  // A remembered venue that has since been deleted.
+  useEffect(() => {
+    if (loaded && venueId.startsWith('v_') && !own.some((v) => v.id === venueId)) setVenueId('atrium');
+  }, [loaded, own, venueId]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const venue = getVenueDef(venueId);
-  const need = featureFor(venue.tier);
+  const venue = findVenueDef(venueId, own);
+  const mine = venueId.startsWith('v_');
+  const need = venueFeature(venue);
   const locked = need !== null && !details.plan.features.includes(need);
   const canSeePlans = details.role !== 'member';
   // The one-off unlock's price, from the server so it never drifts from what Stripe charges.
@@ -93,16 +94,16 @@ export function OpenVenueModal({ details, onClose }: { details: OrgDetails; onCl
           Your event opens straight away. Copy the invite link once you’re inside.
         </p>
         {error && <div className="error">{error}</div>}
-        <VenuePicker value={venueId} onChange={setVenueId} features={details.plan.features} planName={details.plan.name} />
-        <a className="small" href={`/play?venue=${venueId}`} target="_blank" rel="noreferrer">
-          Walk around {venue.name} first (opens a solo demo)
+        <VenuePicker value={venueId} onChange={setVenueId} features={details.plan.features} planName={details.plan.name} own={own} orgId={orgId} />
+        <a className="small" href={tryVenueUrl(orgId, venueId)} target="_blank" rel="noreferrer">
+          {mine ? `Look at ${venue.name} in the builder first` : `Walk around ${venue.name} first (opens a solo demo)`}
         </a>
         <div className="open-venue-footer stack">
           {locked && (
             <div className="upgrade-note small" role="note">
               <strong>{venue.name}</strong>{' '}
-              {venue.tier === 'premium' ? 'is a premium venue. It comes with Pro or an Event Pass.' : `comes with the Host plan or an Event Pass. You’re on ${details.plan.name}.`}{' '}
-              {unlockPrice ? `Or unlock it for just this event for ${unlockPrice}.` : ''}
+              {mine ? 'is one of your own venues. Holding events in them comes with Pro, or an Event Pass.' : venue.tier === 'premium' ? 'is a premium venue. It comes with Pro or an Event Pass.' : `comes with the Host plan or an Event Pass. You’re on ${details.plan.name}.`}{' '}
+              {unlockPrice && !mine ? `Or unlock it for just this event for ${unlockPrice}.` : ''}
               {canSeePlans && (
                 <>
                   {' '}
@@ -116,7 +117,7 @@ export function OpenVenueModal({ details, onClose }: { details: OrgDetails; onCl
               Cancel
             </button>
             {locked ? (
-              unlockPrice ? (
+              unlockPrice && !mine ? (
                 <button type="button" className="btn btn-primary" disabled={busy} onClick={unlock}>
                   {busy ? 'Opening checkout…' : `Unlock ${venue.name} · ${unlockPrice}`}
                 </button>
@@ -126,7 +127,7 @@ export function OpenVenueModal({ details, onClose }: { details: OrgDetails; onCl
                 </button>
               )
             ) : (
-              <button type="button" className="btn btn-primary" disabled={busy} onClick={open}>
+              <button type="button" className="btn btn-primary" disabled={busy || (mine && !loaded)} onClick={open}>
                 {busy ? 'Opening…' : `Open ${venue.name}`}
               </button>
             )}

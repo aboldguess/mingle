@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, buildIcs, formatWhen, type Meeting } from '../api';
 import { useOrg } from '../components/AppShell';
 import { OpenVenueModal } from '../components/OpenVenueModal';
@@ -23,7 +23,13 @@ export function DashboardPage() {
   const [scope, setScope] = useState<'upcoming' | 'past'>('upcoming');
   const [meetings, setMeetings] = useState<Meeting[] | null>(null);
   const [scheduling, setScheduling] = useState(false);
-  const [opening, setOpening] = useState(false);
+  // "Hold an event" in the venue builder comes here with its venue.
+  const [params, setParams] = useSearchParams();
+  const [startIn] = useState(() => params.get('open') ?? undefined);
+  const [opening, setOpening] = useState(Boolean(startIn));
+  useEffect(() => {
+    if (params.has('open')) setParams({}, { replace: true });
+  }, [params, setParams]);
   const [editing, setEditing] = useState<Meeting | null>(null);
   const [regs, setRegs] = useState<Meeting | null>(null);
   const [copied, setCopied] = useState<string | null>(null);
@@ -105,7 +111,7 @@ export function DashboardPage() {
           ))
         )}
       </div>
-      {opening && <OpenVenueModal details={details} onClose={() => setOpening(false)} />}
+      {opening && <OpenVenueModal details={details} start={startIn} onClose={() => setOpening(false)} />}
       {regs && <RegistrationsModal meeting={regs} onClose={() => setRegs(null)} />}
       {editing && (
         <ScheduleModal

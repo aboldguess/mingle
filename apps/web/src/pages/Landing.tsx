@@ -135,6 +135,13 @@ export function LandingPage() {
             <p>Rows of seats, a stage with a spotlight and a cinema-sized screen. The presenter’s voice reaches everyone; the audience hushes.</p>
           </div>
         </div>
+        <Link className="build-strip" to="/build">
+          <img src="/builder.webp" alt="" loading="lazy" width="1240" height="560" />
+          <span>
+            <strong>Build your own venue</strong>
+            Pull walls, drop in sofas, put your logo up, then walk in. No account needed to try it.
+          </span>
+        </Link>
       </section>
 
       <section className="section" id="pricing">

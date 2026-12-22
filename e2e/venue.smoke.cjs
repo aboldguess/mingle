@@ -44,6 +44,7 @@ async function until(page, fn, arg, what, timeout = 30000) {
   await host.waitForSelector('text=Open a venue now');
   await host.screenshot({ path: `${SHOTS}/dashboard.png` });
   await host.click('text=Open a venue now');
+  await host.click('.modal button:has-text("Open The Atrium")');
   await host.waitForURL(/\/m\//);
   const url = host.url();
   await host.waitForSelector('.studio', { timeout: 15000 });
@@ -157,7 +158,7 @@ async function until(page, fn, arg, what, timeout = 30000) {
 
   // Discussion groups and branding from the host tools.
   await host.keyboard.press('Tab');
-  await host.selectOption('.host-tools select', '2');
+  await host.selectOption('select[aria-label="Number of tables"]', '2');
   await host.click('button:has-text("Split the room")');
   await guest.waitForSelector('text=split the room into discussion groups');
   const nearTable = await W(guest, () => { const w = window.__mingleWorld; return w.venue.groupTables.some((t) => Math.hypot(t.x - w.pos.x, t.y - w.pos.z) < 2); });

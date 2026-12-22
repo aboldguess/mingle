@@ -6,7 +6,7 @@ import { furnish, newId, ROOM_KITS, STARTERS } from '../src/world/venues/starter
 
 // jsdom has no canvas: a stand-in that accepts every drawing call.
 beforeAll(() => {
-  const ctx: unknown = new Proxy({}, { get: (_t, k) => (k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => undefined), set: () => true });
+  const ctx: unknown = new Proxy({}, { get: (_t, k) => (k === 'measureText' ? () => ({ width: 100 }) : k === 'createLinearGradient' || k === 'createRadialGradient' ? () => ({ addColorStop() {} }) : () => undefined), set: () => true });
   HTMLCanvasElement.prototype.getContext = (() => ctx) as never;
 });
 

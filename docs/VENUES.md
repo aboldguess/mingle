@@ -328,6 +328,9 @@ A small JSON-compatible subset (no functions) means definitions could later come
 which is what custom branded venues and real-venue licensing (roadmap section 6, rows 8 and 9)
 need. For now they are TypeScript files, so the compiler checks them.
 
+Organisers can also make their own: the [venue builder](VENUE_BUILDER.md) saves a small *blueprint*
+that is compiled into one of these descriptions.
+
 ### The builder
 
 `buildVenue(def: VenueDef): Venue` replaces today's `buildVenue()`. It walks the rooms and calls

@@ -126,6 +126,11 @@ th { color: var(--muted); font-weight: 500; }
 .venue-card { border-radius: 18px; padding: 1.5rem; color: #fff; border: 3px solid #120c3a; box-shadow: 0 6px 0 #120c3a; }
 .venue-card h3 { font-family: 'Trebuchet MS', Inter, system-ui, sans-serif; font-weight: 900; font-size: 1.3rem; }
 .venue-card p { margin: 0; }
+.build-strip { display: block; position: relative; margin-top: 1rem; border-radius: 18px; overflow: hidden; border: 3px solid #120c3a; box-shadow: 0 6px 0 #120c3a; background: #29275f; color: #fff; }
+.build-strip:hover { text-decoration: none; transform: translateY(2px); box-shadow: 0 4px 0 #120c3a; }
+.build-strip img { display: block; width: 100%; height: auto; min-height: 200px; object-fit: cover; }
+.build-strip span { display: block; padding: 1rem 1.5rem 1.3rem; background: #17153d; }
+.build-strip strong { display: block; font: 900 1.3rem 'Trebuchet MS', Inter, system-ui, sans-serif; }
 @media (max-width: 640px) {
   .topbar-over .row > a:not(.btn) { display: none; }
   .hero-join { flex-wrap: wrap; }
@@ -297,3 +302,20 @@ th { color: var(--muted); font-weight: 500; }
 .open-venue .venue-picker { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); }
 .open-venue .venue-plan { max-height: 96px; object-fit: contain; }
 .open-venue-footer { position: sticky; bottom: 0; background: var(--surface, #fff); padding: 0.6rem 0 1rem; gap: 0.5rem; border-top: 1px solid var(--border, rgb(0 0 0 / 0.08)); }
+
+/* Venues made in the builder: a picture of the model on its mat. */
+.model-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 1.1rem; }
+.model-card { display: flex; flex-direction: column; padding: 0; text-align: left; font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 14px; overflow: hidden; }
+button.model-card { cursor: pointer; }
+button.model-card:hover .model-picture, .model-card a:hover .model-picture { background-color: #3a3785; }
+button.model-card:focus-visible { outline: 3px solid #ffcf5c; outline-offset: 3px; }
+.model-picture { display: block; aspect-ratio: 520 / 340; background-color: #29275f; background-image: linear-gradient(rgb(170 165 255 / 0.16) 1px, transparent 1px), linear-gradient(90deg, rgb(170 165 255 / 0.16) 1px, transparent 1px); background-size: 20px 20px; }
+.model-picture img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.model-card-body { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.8rem 1rem 1rem; }
+.model-card-body h2 { margin: 0; font-size: 1.1rem; }
+.model-card-body p { margin: 0 0 0.5rem; }
+.venues-empty { padding: 2rem 1.5rem; }
+.venues-empty p { max-width: 52ch; }
+.chip-own { background: var(--brand); color: #fff; }
+.venue-card-new { justify-content: center; border-style: dashed; min-height: 110px; }
+.venue-card-new:hover { text-decoration: none; background: var(--surface-2); }

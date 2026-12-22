@@ -63,6 +63,7 @@ export function AppShell() {
         )}
         <nav>
           <NavLink end to={`/app/${orgId}`}>Events</NavLink>
+          <NavLink to={`/app/${orgId}/venues`}>Venues</NavLink>
           <NavLink to={`/app/${orgId}/team`}>Team</NavLink>
           {isAdmin && <NavLink to={`/app/${orgId}/billing`}>Plan &amp; billing</NavLink>}
           {isAdmin && <NavLink to={`/app/${orgId}/settings`}>Settings</NavLink>}

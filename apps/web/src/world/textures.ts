@@ -77,12 +77,19 @@ export function wallPanel(base: string, stripe: string): THREE.CanvasTexture {
 }
 
 /** A glowing neon-style sign. */
+/** Long wording gets smaller letters rather than running off the sign. */
+function shrinkToFit(ctx: CanvasRenderingContext2D, lines: string[], width: number) {
+  const widest = Math.max(...lines.map((l) => ctx.measureText(l).width));
+  if (widest > width) ctx.font = ctx.font.replace(/([\d.]+)px/, (_, px: string) => `${Math.floor((Number(px) * width) / widest)}px`);
+}
+
 export function neonSign(text: string, color: string, width = 1024, height = 256, font = 'bold 150px "Trebuchet MS", system-ui, sans-serif'): THREE.CanvasTexture {
   return canvasTexture(width, height, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     ctx.font = font;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
+    shrinkToFit(ctx, [text], w - 80);
     ctx.shadowColor = color;
     for (const blur of [40, 20, 8]) {
       ctx.shadowBlur = blur;
@@ -113,6 +120,7 @@ export function banner(lines: string[], bg: string, fg: string): THREE.CanvasTex
     ctx.textBaseline = 'middle';
     const size = lines.length > 1 ? 82 : 110;
     ctx.font = `900 ${size}px "Trebuchet MS", system-ui, sans-serif`;
+    shrinkToFit(ctx, lines, w - 60);
     lines.forEach((line, i) => ctx.fillText(line, w / 2, h / 2 + (i - (lines.length - 1) / 2) * size * 1.05));
   });
 }

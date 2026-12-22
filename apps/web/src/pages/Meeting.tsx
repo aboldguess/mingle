@@ -1,5 +1,5 @@
 import { DisconnectReason, Room, RoomEvent, VideoPresets } from 'livekit-client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, formatWhen, type JoinResult } from '../api';
 import type { ProfileInput } from '../components/AvatarColorPicker';
@@ -9,6 +9,8 @@ import { type JoinChoices as LocalUserChoices, PreJoinStudio } from '../componen
 import { Logo } from '../components/Logo';
 import { useSession } from '../session';
 import { venueAudioContext } from '../world/session';
+import { compileBlueprint, parseBlueprint } from '../world/venues/blueprint';
+import type { VenueDef } from '../world/venues/types';
 import { WorldView } from '../world/WorldView';
 
 interface MeetingInfo {
@@ -161,12 +163,22 @@ function reasonText(reason?: DisconnectReason): string {
   }
 }
 
+/** The venue to build: one from the catalogue, or the organiser's own. */
+function joinVenue(join: JoinResult): string | VenueDef | undefined {
+  if (!join.venue) return join.venueId;
+  const parsed = parseBlueprint(join.venue.blueprint);
+  // Never keep anyone out over a layout: an unreadable one becomes The Atrium.
+  if (!parsed.ok) return undefined;
+  return compileBlueprint(parsed.blueprint, { id: join.venue.id });
+}
+
 /** Connects to the LiveKit room, then drops you into the 3D venue. */
 function LiveVenue({ info, join, choices, color, profile, onLeave }: { info: MeetingInfo; join: JoinResult; choices: LocalUserChoices; color: string; profile: ProfileInput; onLeave: (reason: string) => void }) {
   const navigate = useNavigate();
   const [room, setRoom] = useState<Room | null>(null);
   const [error, setError] = useState<string | null>(null);
   const leftRef = useRef(false);
+  const venue = useMemo(() => joinVenue(join), [join]);
 
   useEffect(() => {
     const r = new Room({
@@ -236,7 +248,7 @@ function LiveVenue({ info, join, choices, color, profile, onLeave }: { info: Mee
       code={info.code}
       isHost={join.isHost}
       stageRestricted={join.stageRestricted}
-      venue={join.venueId}
+      venue={venue}
       interestTags={join.interestTags}
       joinToken={join.token}
       planLimitEndsAt={join.planLimitEndsAt}

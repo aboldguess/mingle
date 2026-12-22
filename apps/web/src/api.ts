@@ -1,3 +1,5 @@
+import type { Blueprint } from './world/venues/blueprint';
+
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -21,6 +23,16 @@ export async function api<T = any>(path: string, opts: { method?: string; body?:
     throw new ApiError(res.status, data?.error?.code ?? 'error', data?.error?.message ?? `Request failed (${res.status})`);
   }
   return data as T;
+}
+
+/** A venue made in the venue builder. Lists leave the logo out of the blueprint. */
+export interface SavedVenue {
+  /** 'v_<uuid>', as events store it. */
+  id: string;
+  name: string;
+  version: number;
+  updatedAt: string;
+  blueprint: Blueprint;
 }
 
 export type Role = 'owner' | 'admin' | 'member';
@@ -154,6 +166,8 @@ export interface JoinResult {
   planLimitEndsAt: string | null;
   /** Which venue to build. */
   venueId?: string;
+  /** The layout itself, when it was made in the venue builder. */
+  venue?: { id: string; blueprint: unknown } | null;
   interestTags?: string[];
   /** What this event includes, so the venue can quietly lock paid extras for the organiser. */
   entitlements?: { plan: PlanId; pass: boolean; features: string[]; breakoutRooms: number | null };

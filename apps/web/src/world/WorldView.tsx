@@ -67,6 +67,8 @@ export interface WorldViewProps {
   /** Live mode: what this event includes. Paid extras it lacks are quietly locked for the host. */
   entitlements?: { plan: string; pass: boolean; features: string[]; breakoutRooms: number | null };
   onLeave: () => void;
+  /** What the way out says, when it isn't simply leaving. */
+  leaveLabel?: string;
   onEndForAll?: () => void;
 }
 
@@ -78,7 +80,7 @@ const TIPS = [
   { id: 'talk', text: 'Walk up to someone to talk: voices get louder as you get closer.', touch: 'Walk up to someone to talk: voices get louder as you get closer.' },
   { id: 'front', text: 'Keynotes are through the big doors. Press F from anywhere for a front-row view.', touch: 'Keynotes are through the big doors. Front row under ⋯ More shows it from anywhere.' },
   { id: 'card', text: 'Stand near someone and press E to give them your business card.', touch: 'Stand near someone and tap ⋯ More → Give card to hand them your business card.' },
-  { id: 'pods', text: 'The glass pods in the back corners are soundproof, with a shared whiteboard (B) inside.', touch: 'The glass pods in the back corners are soundproof, with a shared whiteboard inside.' },
+  { id: 'pods', text: 'Breakout rooms are soundproof, with a shared whiteboard (B) inside.', touch: 'Breakout rooms are soundproof, with a shared whiteboard inside.' },
   { id: 'more', text: 'Under More: live captions, voice levelling and body language (7 nod, 8 wave, 9 lean in, 0 shrug).', touch: 'Under ⋯ More: people, cards, map, captions, body language and advanced controls.' },
 ] as const;
 type TipId = (typeof TIPS)[number]['id'];
@@ -1854,7 +1856,7 @@ function Venue(props: WorldViewProps) {
           </div>
           {!touch && <button className={`hud-btn ${thirdPerson ? 'on' : ''}`} onClick={toggleView} title="Switch first/third person (V)">👀<span>View</span></button>}
           {!touch && props.isHost && props.onEndForAll && <button className="hud-btn danger" onClick={props.onEndForAll} title="End the event for everyone">⏹️<span>End all</span></button>}
-          <button className="hud-btn leave" onClick={leave} title="Leave">Leave</button>
+          <button className="hud-btn leave" onClick={leave} title={props.leaveLabel ?? 'Leave'}>{props.leaveLabel ?? 'Leave'}</button>
         </div>
       </div>
 

@@ -27,6 +27,10 @@ import { SessionProvider } from './session';
 const MeetingPage = lazy(() => import('./pages/Meeting').then((m) => ({ default: m.MeetingPage })));
 const PlayPage = lazy(() => import('./pages/Play').then((m) => ({ default: m.PlayPage })));
 
+const BuildPage = lazy(() => import('./pages/Build').then((m) => ({ default: m.BuildPage })));
+const VenuesPage = lazy(() => import('./pages/Venues').then((m) => ({ default: m.VenuesPage })));
+const wait = (what: string) => <div className="world-loading">{what}</div>;
+
 installErrorReporting();
 
 createRoot(document.getElementById('root')!).render(
@@ -51,9 +55,12 @@ createRoot(document.getElementById('root')!).render(
           <Route path="/connections" element={<ConnectionsPage />} />
           <Route path="/play" element={<Suspense fallback={<div className="world-loading">Loading…</div>}><PlayPage /></Suspense>} />
           <Route path="/m/:code" element={<Suspense fallback={<div className="world-loading">Loading…</div>}><MeetingPage /></Suspense>} />
+          <Route path="/build" element={<Suspense fallback={wait('Laying out the mat…')}><BuildPage /></Suspense>} />
+          <Route path="/app/:orgId/venues/:venueId" element={<RequireAuth><Suspense fallback={wait('Laying out the mat…')}><BuildPage /></Suspense></RequireAuth>} />
           <Route path="/app" element={<RequireAuth><HomeRedirect /></RequireAuth>} />
           <Route path="/app/:orgId" element={<RequireAuth><AppShell /></RequireAuth>}>
             <Route index element={<DashboardPage />} />
+            <Route path="venues" element={<Suspense fallback={<p className="muted">Loading…</p>}><VenuesPage /></Suspense>} />
             <Route path="team" element={<TeamPage />} />
             <Route path="billing" element={<BillingPage />} />
             <Route path="settings" element={<SettingsPage />} />
