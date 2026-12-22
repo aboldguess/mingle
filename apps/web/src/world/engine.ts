@@ -578,6 +578,29 @@ export class World {
     }
   }
 
+  /** A little rising arpeggio for ticking something off; longer when it's the last one. */
+  playChime(grand = false) {
+    try {
+      this.audioCtx ??= new AudioContext();
+      const ctx = this.audioCtx;
+      (grand ? [523, 659, 784, 1047, 1319] : [659, 880]).forEach((f, i) => {
+        const at = ctx.currentTime + i * 0.09;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.value = f;
+        gain.gain.setValueAtTime(0.0001, at);
+        gain.gain.exponentialRampToValueAtTime(0.045, at + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, at + (grand ? 0.4 : 0.2));
+        osc.connect(gain).connect(ctx.destination);
+        osc.start(at);
+        osc.stop(at + 0.45);
+      });
+    } catch {
+      /* audio is optional */
+    }
+  }
+
   // --------------------------------------------------------------------- loop
 
   private tick() {

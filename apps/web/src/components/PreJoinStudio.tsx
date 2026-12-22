@@ -15,6 +15,13 @@ export interface JoinChoices {
 
 const KEY = 'mingle.prejoin';
 
+/** Name tags for people who'd rather get on with it. */
+const FUN_NAMES = ['Captain Canapé', 'Lanyard Legend', 'Buffet Baron', 'Small Talk Titan', 'Plus One', 'Disco Delegate', 'Agenda Bender', 'Vol-au-Vent', 'Badge Bandit', 'Coffee Break', 'Keynote Kid', 'Fire Exit'];
+const funName = (not = '') => {
+  const others = FUN_NAMES.filter((n) => n !== not);
+  return others[Math.floor(Math.random() * others.length)]!;
+};
+
 function savedChoices(defaultName: string): JoinChoices {
   const base: JoinChoices = { username: defaultName, videoEnabled: true, audioEnabled: true, videoDeviceId: '', audioDeviceId: '' };
   try {
@@ -44,11 +51,16 @@ export function PreJoinStudio(props: {
   joinLabel: string;
   /** Solo demo: no microphone needed. */
   withMic?: boolean;
+  /** Get in fast: a name filled in, camera off until asked for, and the wardrobe folded away. */
+  quick?: boolean;
   busy?: boolean;
   onJoin: (choices: JoinChoices) => void;
 }) {
   const withMic = props.withMic !== false;
-  const [choices, setChoices] = useState(() => savedChoices(props.defaultName));
+  const [choices, setChoices] = useState(() => {
+    const c = savedChoices(props.defaultName);
+    return props.quick ? { ...c, username: c.username || funName(), videoEnabled: false } : c;
+  });
   const [stream, setStream] = useState<MediaStream | null>(null);
   const [camError, setCamError] = useState<string | null>(null);
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
@@ -63,7 +75,9 @@ export function PreJoinStudio(props: {
     setChoices((prev) => {
       const next = { ...prev, ...c };
       try {
-        localStorage.setItem(KEY, JSON.stringify({ ...next, username: next.username }));
+        // The demo's "camera off" is about the demo: don't turn it off for real events too.
+        const kept = props.quick ? { ...JSON.parse(localStorage.getItem(KEY) ?? '{}'), username: next.username } : next;
+        localStorage.setItem(KEY, JSON.stringify(kept));
       } catch {
         /* storage blocked */
       }
@@ -205,6 +219,7 @@ export function PreJoinStudio(props: {
           )}
         </div>
         {camError && <div className="error small">{camError}</div>}
+        {props.quick && !choices.videoEnabled && <p className="small muted" style={{ margin: 0 }}>Turn your camera on to see your face on the telly. It stays on this device.</p>}
         {choices.videoEnabled && !camError && <CamFramer stream={stream} value={props.profile.look.cam} onChange={setCam} />}
       </div>
 
@@ -230,6 +245,12 @@ export function PreJoinStudio(props: {
             </span>
           )}
         </label>
+        {props.quick && <button type="button" className="btn btn-sm studio-shuffle" onClick={() => { update({ username: funName(choices.username) }); setNameMissing(false); }}>🎲 Another name</button>}
+        <button className="btn btn-primary btn-lg" type="submit" disabled={props.busy}>{props.joinLabel}</button>
+        {!choices.username.trim() && !nameMissing && <p className="small muted" style={{ margin: 0 }}>Add your name to go in.</p>}
+        <details className="studio-more" open={!props.quick}>
+        <summary>Dress your avatar</summary>
+        <div className="stack">
         <div className="studio-tabs" role="tablist">
           <button type="button" role="tab" aria-selected={tab === 'look'} className={tab === 'look' ? 'on' : ''} onClick={() => setTab('look')}>Your avatar</button>
           <button type="button" role="tab" aria-selected={tab === 'tag'} className={tab === 'tag' ? 'on' : ''} onClick={() => setTab('tag')}>Name tag & card</button>
@@ -242,10 +263,10 @@ export function PreJoinStudio(props: {
         ) : (
           <ProfileFields value={props.profile} onChange={props.onProfile} />
         )}
-        <button className="btn btn-primary btn-lg" type="submit" disabled={props.busy}>{props.joinLabel}</button>
-        {!choices.username.trim() && !nameMissing && <p className="small muted" style={{ margin: 0 }}>Add your name at the top to go in.</p>}
+        </div>
+        </details>
         <p className="small muted" style={{ margin: 0 }}>
-          Be kind: by joining you agree to the <a href="/conduct" target="_blank" rel="noreferrer">code of conduct</a>. You can block or report anyone from the People list.
+          By joining you agree to the <a href="/conduct" target="_blank" rel="noreferrer">code of conduct</a>. You can block or report anyone from the People list.
         </p>
       </div>
     </form>

@@ -14,6 +14,7 @@ import { InvitePage } from './pages/Invite';
 import { LandingPage } from './pages/Landing';
 import { ForgotPasswordPage, LoginPage, ResetPasswordPage, SignupPage, VerifyEmailPage } from './pages/Auth';
 import { LegalPage } from './pages/Legal';
+import { pulse } from './pulse';
 import { installErrorReporting } from './site';
 import { SettingsPage } from './pages/Settings';
 import { TeamPage } from './pages/Team';
@@ -32,6 +33,7 @@ const VenuesPage = lazy(() => import('./pages/Venues').then((m) => ({ default: m
 const wait = (what: string) => <div className="world-loading">{what}</div>;
 
 installErrorReporting();
+pulse('visit');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

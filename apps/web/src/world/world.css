@@ -362,3 +362,49 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .chip-call select option { color: #222; }
 .call-form select { min-width: 0; flex: 1 1 auto; }
 .call-form select + select { flex: 0 0 auto; }
+
+/* ---------- Welcome card and the solo demo's challenge list ---------- */
+.starter-keys { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 16px; text-align: left; font-size: 0.92rem; }
+.starter-keys span { display: flex; align-items: center; gap: 8px; }
+.starter-keys i { font-style: normal; }
+.all-keys { margin-top: 14px; font-size: 0.85rem; color: #5d5f68; }
+.all-keys summary { cursor: pointer; padding: 6px; }
+.all-keys .keys { margin-top: 6px; }
+.pause-card { max-height: calc(100% - 16px); overflow-y: auto; }
+
+.challenge { position: absolute; left: 12px; top: 84px; z-index: 4; width: 250px; background: var(--hud-bg); border: 1px solid var(--hud-border); border-radius: 12px; padding: 4px 10px 8px; font-size: 0.84rem; backdrop-filter: blur(6px); }
+.challenge.folded { width: auto; padding-bottom: 4px; }
+.challenge-head { display: flex; gap: 10px; align-items: baseline; width: 100%; background: none; border: 0; padding: 6px 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
+.challenge-clock { margin-left: auto; font-variant-numeric: tabular-nums; color: var(--hud-accent); font-weight: 700; }
+.challenge ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 3px; }
+.challenge li { display: flex; gap: 8px; color: var(--hud-muted); }
+.challenge li.next { color: var(--hud-text); }
+.challenge li.done { color: var(--hud-good); }
+.challenge small { display: block; color: var(--hud-muted); font-size: 0.76rem; }
+.challenge-heat { margin-top: 6px; color: var(--hud-accent); font-weight: 600; }
+.challenge .btn { background: var(--hud-accent); border-color: var(--hud-accent); color: #1d2027; margin-top: 8px; }
+.challenge-done { display: grid; gap: 2px; padding: 10px 12px; }
+.challenge-done .btn { justify-self: start; }
+.world:not(.touch):has(.challenge) .control-helpers { top: 312px; }
+@media (max-height: 640px) { .world:not(.touch):has(.challenge) .control-helpers { display: none; } }
+.world.touch .challenge { top: calc(max(8px, env(safe-area-inset-top)) + 28px); left: max(8px, env(safe-area-inset-left)); width: min(230px, calc(100vw - 150px)); font-size: 0.78rem; padding: 0 9px 6px; }
+.world.touch .challenge.folded { width: auto; padding-bottom: 0; }
+.world.touch:has(.challenge) .hud-toasts { top: calc(max(8px, env(safe-area-inset-top)) + 146px); }
+
+.studio-shuffle { justify-self: start; align-self: flex-start; }
+.studio-more > summary { cursor: pointer; font-weight: 600; padding: 0.3rem 0; }
+@media (max-width: 760px) { .studio .avatar-preview { height: 190px; } .prejoin:has(.studio) { padding: 0.75rem; } }
+
+/* ---------- Recap ---------- */
+.recap { display: grid; gap: 1rem; }
+.recap h1 { margin: 0; font-size: clamp(1.8rem, 6vw, 2.6rem); line-height: 1.1; }
+.recap-kicker { color: var(--muted); font-weight: 600; }
+.recap-tally { margin: 0; display: grid; }
+.recap-tally > div { display: flex; justify-content: space-between; align-items: baseline; padding: 0.4rem 0; border-bottom: 1px solid var(--border); opacity: 0; transform: translateX(-10px); }
+.recap-tally > div.in { opacity: 1; transform: none; transition: opacity 0.2s, transform 0.2s; }
+.recap-tally dt { color: var(--muted); }
+.recap-tally dd { margin: 0; font-weight: 800; font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.recap-tally small { color: var(--muted); font-weight: 500; font-size: 0.8rem; }
+.recap-poster { width: 100%; height: auto; border-radius: 10px; display: block; }
+.recap-next { display: grid; gap: 0.5rem; border-top: 1px solid var(--border); padding-top: 1rem; }
+.rate { display: grid; gap: 0.6rem; }

@@ -3,11 +3,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError, formatWhen, type JoinResult } from '../api';
 import type { ProfileInput } from '../components/AvatarColorPicker';
+import { Recap, send } from '../components/Recap';
 import { SavePassport } from '../components/SavePassport';
 import { usePassport } from '../passport';
 import { type JoinChoices as LocalUserChoices, PreJoinStudio } from '../components/PreJoinStudio';
 import { Logo } from '../components/Logo';
 import { useSession } from '../session';
+import { lastVisit, type Visit } from '../world/metrics';
 import { venueAudioContext } from '../world/session';
 import { compileBlueprint, parseBlueprint } from '../world/venues/blueprint';
 import type { VenueDef } from '../world/venues/types';
@@ -33,7 +35,7 @@ type Phase =
   | { kind: 'waiting'; requestId: string; choices: LocalUserChoices }
   | { kind: 'denied' }
   | { kind: 'room'; join: JoinResult; choices: LocalUserChoices }
-  | { kind: 'left'; reason: string; name?: string };
+  | { kind: 'left'; reason: string; name?: string; visit?: Visit | null; token?: string };
 
 export function MeetingPage() {
   const { code = '' } = useParams();
@@ -88,7 +90,10 @@ export function MeetingPage() {
   }, [phase, code]);
 
   if (phase.kind === 'room' && info) {
-    return <LiveVenue info={info} join={phase.join} choices={phase.choices} color={color} profile={profile} onLeave={(reason) => setPhase({ kind: 'left', reason, name: phase.choices.username })} />;
+    return <LiveVenue info={info} join={phase.join} choices={phase.choices} color={color} profile={profile} onLeave={(reason) => {
+      const visit = lastVisit();
+      setPhase({ kind: 'left', reason, name: phase.choices.username, token: phase.join.token, visit: visit?.mode === 'live' && visit.seconds >= 60 ? visit : null });
+    }} />;
   }
 
   return (
@@ -141,6 +146,12 @@ export function MeetingPage() {
               <Link className="btn" to={me ? '/app' : '/'}>Back to {me ? 'dashboard' : 'home'}</Link>
             </div>
             {!me && <SavePassport defaultName={phase.name} />}
+            {phase.visit && (
+              <Recap
+                visit={phase.visit}
+                onRate={(rating, comment) => send(`/api/meetings/${code}/rating`, { rating, comment }, phase.token)}
+              />
+            )}
           </>
         )}
       </div>

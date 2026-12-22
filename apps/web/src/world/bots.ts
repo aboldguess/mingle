@@ -35,6 +35,17 @@ const SLIDES = [
   { title: 'Q&A', bullets: ['Raise your hand with R', 'The host can pass you the mic', 'No running down the aisle'] },
 ];
 
+/** What bots say once you stop to talk: a hello, something about them, then an invitation. */
+const HELLOS = ['Hi {me}! I’m {name}.', 'Oh, hello {me}! {name}, nice to meet you.', '{me}! Great telly. I’m {name}.', 'Hey {me}, {name} here. First time?'];
+const ABOUT = ['I’m into {tag}. You?', 'Mostly here for {tag}, partly for the snacks.', 'Ask me anything about {tag}. Please.', 'By day it’s {tag}. By night, also {tag}.'];
+const WANTS = ['I’m here to {goal}.', 'I’m hoping to {goal}. Know anyone?', 'Tonight’s mission: {goal}.'];
+const ASKS = ['Shall we swap cards?', 'Here, let’s swap cards before I wander off.', 'Got a card? Let’s swap.'];
+const REPLIES = ['Ha! I’m stealing that.', 'Totally. And with a telly for a head, too.', 'Interesting. Tell me more on the way to the bar.', 'That’s what I said! Well, I would have, if I weren’t a bot.', 'Agreed. Let’s circle back, literally.', 'You should tell Dr. Byte that one.'];
+const pick = <T,>(xs: readonly T[]) => xs[Math.floor(Math.random() * xs.length)]!;
+/** How close you stand before a bot stops for you, and how far before it gives up. */
+const HELLO_RANGE = 2.4;
+const BYE_RANGE = 4;
+
 interface Bot {
   id: string;
   name: string;
@@ -52,6 +63,10 @@ interface Bot {
   seatAt?: THREE.Vector2;
   /** Sitting on a chair (called to a meeting) until this time. */
   sittingUntil?: number;
+  /** Lines said so far in the chat with you (kept, so the same bot doesn't introduce itself twice). */
+  said?: number;
+  nextLine?: number;
+  talkingUntil?: number;
 }
 
 export class BotCrowd {
@@ -60,6 +75,12 @@ export class BotCrowd {
   private slideCanvas = document.createElement('canvas');
   private slide = -1;
   private lastBlast = performance.now();
+  /** The bot chatting to you, if any. */
+  private partner: Bot | null = null;
+  /** A bot has just introduced itself to you. */
+  onHello?: (id: string) => void;
+  /** Something a bot said to you, for the chat log: standing close, the bubble is above the top of your view. */
+  onSay?: (bot: { id: string; name: string }, text: string) => void;
 
   constructor(private world: World, opts: { lobby: number; audience: number; keynote: boolean; blastPlayer: boolean }) {
     const now = performance.now();
@@ -112,6 +133,78 @@ export class BotCrowd {
       world.setScreenCanvas(this.slideCanvas);
     }
     this.unsub = world.onFrame((dt) => this.update(dt, opts));
+  }
+
+  /** Whether this bot is talking right now (it counts as conversation). */
+  isTalking(id: string) {
+    return performance.now() < (this.bots.find((b) => b.id === id)?.talkingUntil ?? 0);
+  }
+
+  private speak(bot: Bot, line: string) {
+    const text = line
+      .replace('{me}', this.world.localAvatar.name)
+      .replace('{name}', bot.name)
+      .replace('{tag}', bot.tag)
+      .replace('{goal}', bot.goal);
+    this.world.getAvatar(bot.id)?.say(text);
+    this.onSay?.(bot, text);
+    bot.talkingUntil = performance.now() + 900 + text.length * 45;
+  }
+
+  /** You said something in the chat: whoever you're with answers. */
+  hear() {
+    const bot = this.partner;
+    if (!bot) return;
+    bot.nextLine = performance.now() + 6000;
+    setTimeout(() => this.bots.includes(bot) && this.speak(bot, pick(REPLIES)), 1100);
+  }
+
+  /** You swapped cards with a bot. */
+  thank(id: string) {
+    const bot = this.bots.find((b) => b.id === id);
+    if (!bot) return;
+    bot.said = Math.max(bot.said ?? 0, 4);
+    setTimeout(() => this.bots.includes(bot) && this.speak(bot, 'Lovely, thanks! I’ll be in touch.'), 700);
+  }
+
+  /** Everyone claps: you took the stage. */
+  applaud() {
+    for (const b of this.bots) {
+      if (b.name.startsWith('Dr.')) continue;
+      setTimeout(() => this.world.getAvatar(b.id)?.emote(pick(['👏', '👏', '🎉', '❤️'])), Math.random() * 1500);
+    }
+  }
+
+  /** Stop for a chat when you stand close, and carry on with it while you stay. */
+  private chat(now: number) {
+    const me = this.world.pos;
+    const away = (b: Bot) => Math.hypot(b.pos.x - me.x, b.pos.z - me.z);
+    if (this.partner && away(this.partner) > BYE_RANGE) {
+      this.partner.waitUntil = now + 800;
+      this.partner = null;
+    }
+    if (!this.partner) {
+      const near = this.bots.filter((b) => !b.fixed && !b.sittingUntil && !b.seatAt && away(b) < HELLO_RANGE).sort((a, b) => away(a) - away(b))[0];
+      if (!near) return;
+      this.partner = near;
+      near.nextLine = now + 350;
+    }
+    const bot = this.partner;
+    bot.target = null;
+    bot.waitUntil = now + 2500;
+    bot.nextChat = now + 15_000;
+    bot.yaw = Math.atan2(-(me.x - bot.pos.x), -(me.z - bot.pos.z));
+    if (now < (bot.nextLine ?? 0)) return;
+    const n = bot.said ?? 0;
+    const line = [HELLOS, ABOUT, WANTS, ASKS][n];
+    if (!line) return;
+    this.speak(bot, pick(line));
+    if (n === 0) {
+      this.world.getAvatar(bot.id)?.playGesture('wave');
+      this.onHello?.(bot.id);
+    }
+    bot.said = n + 1;
+    bot.nextLine = now + 4200;
   }
 
   /** Put the keynote slides back on the big screen. */
@@ -227,6 +320,7 @@ export class BotCrowd {
 
   private update(dt: number, opts: { blastPlayer: boolean }) {
     const now = performance.now();
+    if (this.world.mode === 'play') this.chat(now);
     for (const bot of this.bots) {
       const avatar = this.world.getAvatar(bot.id);
       if (bot.sittingUntil && now > bot.sittingUntil) {
@@ -293,8 +387,12 @@ export class BotCrowd {
         const close = bot.pos.distanceTo(this.world.pos) < 4;
         avatar?.playGesture(close ? 'wave' : GESTURES[Math.floor(Math.random() * GESTURES.length)]!.id);
       }
-      // Keynote speaker "talks".
+      // Keynote speaker "talks", and so does whoever is chatting to you.
       if (bot.fixed && bot.name.startsWith('Dr.')) avatar?.setSpeaking(Math.sin(now / 400) + Math.sin(now / 170) > 0.3);
+      else if (bot.talkingUntil) {
+        avatar?.setSpeaking(now < bot.talkingUntil);
+        if (now >= bot.talkingUntil) bot.talkingUntil = undefined;
+      }
     }
     if (opts.blastPlayer && now - this.lastBlast > 30000 && this.world.venue.kindOf(this.world.localZone) === 'networking') {
       this.lastBlast = now;

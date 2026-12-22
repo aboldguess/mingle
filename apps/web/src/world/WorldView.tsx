@@ -22,6 +22,10 @@ import { type Stroke, Whiteboards } from './whiteboard';
 import { getSite, reportClientError } from '../site';
 import { checkSupport } from './support';
 import { isTouchDevice, loadAdvancedTouch, saveAdvancedTouch, Thumbstick, useTouchLook } from './touch';
+import { CHALLENGES, complete, freshChallenge, GoldenTelly, type ChallengeId } from './challenge';
+import { ChallengeList } from './ChallengeList';
+import { type Person, Tracker } from './metrics';
+import { pulse } from '../pulse';
 import { assignSeats, CALL_SECONDS, callableRooms, loadCallSeconds, roomSeats, saveCallSeconds } from './meetings';
 
 /** People you blocked at an event stay blocked if you reload or rejoin it (this browser only). */
@@ -238,14 +242,19 @@ function Venue(props: WorldViewProps) {
   const [zoom, setZoom] = useState(1);
   const [screenBusy, setScreenBusy] = useState<string | null>(null);
   const [soloStage, setSoloStage] = useState<{ locked: boolean; presenters: string[]; hushed: boolean }>({ locked: false, presenters: [], hushed: false });
+  const trackerRef = useRef<Tracker | null>(null);
+  const goldenRef = useRef<GoldenTelly | null>(null);
+  const [challenge, setChallenge] = useState(freshChallenge);
   const [tipsDone, setTipsDone] = useState<TipId[]>(() => loadJson<TipId[]>('mingle.tipsDone', []));
   const rerender = useCallback(() => setTick((t) => t + 1), []);
 
   const toast = useCallback((text: string, action?: Toast['action'], ms = 4500) => {
     const id = Math.random();
-    setToasts((t) => [...t.slice(-2), { id, text, action }]);
+    // No keyboard, so no "(L)".
+    const words = touch ? text.replace(/ \([A-Z]\)/g, '').replace('Press E near them to give yours back.', '⋯ More → Give card gives yours back.') : text;
+    setToasts((t) => [...t.slice(-2), { id, text: words, action }]);
     setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), ms);
-  }, []);
+  }, [touch]);
 
   const doneTip = useCallback((id: TipId) => {
     setTipsDone((d) => {
@@ -255,6 +264,42 @@ function Venue(props: WorldViewProps) {
       return next;
     });
   }, []);
+
+  /** Solo demo: tick a challenge off the list, with a small fanfare. */
+  const achieve = useCallback(
+    (id: ChallengeId) => {
+      if (mode !== 'solo') return;
+      setChallenge((s) => complete(s, id, Date.now()));
+    },
+    [mode],
+  );
+  const doneCount = challenge.done.length;
+  useEffect(() => {
+    const t = trackerRef.current;
+    if (mode !== 'solo') return;
+    if (t) t.challenge = { done: doneCount, total: CHALLENGES.length, seconds: challenge.finishedAt && challenge.startedAt ? Math.round((challenge.finishedAt - challenge.startedAt) / 1000) : null };
+    if (!doneCount) return;
+    pulse('demo_quest');
+    const w = worldRef.current;
+    w?.playChime(doneCount === CHALLENGES.length);
+    if (doneCount < CHALLENGES.length || !w) return;
+    pulse('demo_done');
+    // The lot: confetti from the rafters.
+    const colors = ['#ff006e', '#ffbe0b', '#06d6a0', '#3a86ff'];
+    let n = 0;
+    const rain = setInterval(() => {
+      const at = w.pos.clone();
+      at.x += (Math.random() - 0.5) * 7;
+      at.z += (Math.random() - 0.5) * 7;
+      at.y += 3.2;
+      w.burst(at, colors[n % colors.length]!, 70);
+      if (++n > 22) clearInterval(rain);
+    }, 140);
+    botsRef.current?.applaud();
+    return () => clearInterval(rain);
+    // Runs when the count goes up, not when the clock is tidied.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doneCount, mode]);
 
   const pushChat = useCallback((line: ChatLine) => setChat((c) => [...c.slice(-40), line]), []);
 
@@ -362,13 +407,20 @@ function Venue(props: WorldViewProps) {
     let walked = 0;
     world.events.onZoneChange = (z) => {
       setZone(z);
+      if (z === 'stage') {
+        achieve('stage');
+        if (mode === 'solo') botsRef.current?.applaud();
+      }
       if (z === 'stage') toast(mode === 'live' ? 'You’re at the podium: your mic fills the hall. Put up slides with the podium controls (L), or share your screen (P).' : 'You’re at the podium. Put up slides with the podium controls (L), or turn your camera on to appear on the big screen.');
       const kind = world.venue.kindOf(z);
       if (kind === 'breakout') {
         toast(`${world.venue.labelOf(z).replace(' · private', '')} is a private room: only people inside can hear you. Draw on the whiteboard (B) or put slides on the screen beside it (L).`);
         doneTip('pods');
       }
-      if (kind === 'hall') doneTip('front');
+      if (kind === 'hall') {
+        doneTip('front');
+        achieve('hall');
+      }
     };
     let sitToasts = 0;
     world.events.onSeat = (seat) => {
@@ -385,6 +437,7 @@ function Venue(props: WorldViewProps) {
       walked += world.pos.distanceTo(lastPos);
       lastPos = world.pos.clone();
       if (walked > 4) doneTip('move');
+      if (walked > 1 && mode === 'solo') setChallenge((s) => (s.startedAt ? s : { ...s, startedAt: Date.now() }));
       const near = world.nearest(3);
       if (near) doneTip('talk');
     });
@@ -483,6 +536,7 @@ function Venue(props: WorldViewProps) {
       world.events.onHit = ((orig) => (id: string) => {
         orig?.(id);
         setSplats((n) => n + 1);
+        trackerRef.current?.count('confetti');
       })(world.events.onHit);
       if (props.code) {
         // Put up whatever the screens were showing before we walked in.
@@ -502,10 +556,52 @@ function Venue(props: WorldViewProps) {
       world.events.onHit = (id) => {
         bots.react(id);
         setSplats((n) => n + 1);
+        trackerRef.current?.count('confetti');
+        setChallenge((s) => {
+          const shots = Math.min(3, s.shots + 1);
+          return shots === 3 ? complete({ ...s, shots }, 'confetti', Date.now()) : { ...s, shots };
+        });
       };
+      bots.onHello = (id) => {
+        trackerRef.current?.greeted.add(id);
+        achieve('hello');
+        doneTip('talk');
+      };
+      goldenRef.current = new GoldenTelly(world, () => {
+        achieve('secret');
+        toast('📺 You found the golden telly! Nobody ever looks back here.', undefined, 6000);
+      });
       world.events.onLocalHit = (id) => setSplat({ by: bots.nameOf(id) ?? 'Someone', at: Date.now() });
-      pushChat({ id: Math.random(), from: '', color: '#fff', text: 'Solo demo: everyone here is a bot, and you’re the host. Host an event to invite real people.', at: Date.now(), system: true });
+      bots.onSay = (b, text) => pushChat({ id: Math.random(), from: b.name, color: world.getAvatar(b.id)?.color ?? '#fff', text, at: Date.now() });
     }
+    const tracker = new Tracker({
+      mode,
+      title: props.title,
+      name: props.name,
+      color: props.color,
+      world,
+      nameOf: (id) => (room ? room.remoteParticipants.get(id)?.name || undefined : botsRef.current?.nameOf(id)),
+      speaking: () => Boolean(room?.localParticipant.isSpeaking),
+      people: () => {
+        const out: Person[] = [];
+        for (const id of world.remoteIds()) {
+          const p = world.remotePosition(id);
+          if (!p) continue;
+          const who = room?.remoteParticipants.get(id);
+          if (who?.name) tracker.remember(id, who.name);
+          out.push({ id, x: p.x, z: p.z, zone: world.zoneOf(id), speaking: who ? who.isSpeaking : Boolean(botsRef.current?.isTalking(id)) });
+        }
+        return out;
+      },
+      send:
+        mode === 'live' && props.code && props.joinToken
+          ? (body) =>
+              void fetch(`/api/meetings/${props.code}/activity`, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/json', 'x-mingle-token': props.joinToken! }, body: JSON.stringify(body), keepalive: true }).catch(() => {})
+          : undefined,
+    });
+    trackerRef.current = tracker;
+    tracker.start();
+    pulse(mode === 'live' ? 'event_joined' : 'demo_enter');
     world.start();
     // Handy for debugging and the browser smoke tests.
     (window as unknown as { __mingleWorld?: World }).__mingleWorld = world;
@@ -520,6 +616,9 @@ function Venue(props: WorldViewProps) {
 
     return () => {
       clearInterval(mapTimer);
+      tracker.stop();
+      goldenRef.current?.dispose();
+      goldenRef.current = null;
       unFrame();
       unBooths();
       booths.dispose();
@@ -661,7 +760,7 @@ function Venue(props: WorldViewProps) {
         soloCamRef.current = { stream, video };
         world?.localAvatar.setVideo(video);
         setSoloCam(true);
-        toast('Camera on. Press V to see your own telly head.');
+        toast(touch ? 'Camera on. ⋯ More → Third person shows you your own telly head.' : 'Camera on. Press V to see your own telly head.');
       } catch (e) {
         toast(`Camera problem: ${(e as Error).message}`);
       }
@@ -890,6 +989,7 @@ function Venue(props: WorldViewProps) {
     const id = world?.nearest(3.5);
     if (!world || !id) return toast('Stand next to someone (within a few steps) and press E to give them your card.');
     doneTip('card');
+    trackerRef.current?.count('cards');
     world.localAvatar.emote('🪪');
     if (sessionRef.current) {
       sessionRef.current.giveCard(id, props.profile?.linkedin);
@@ -908,6 +1008,8 @@ function Venue(props: WorldViewProps) {
       if (!card) return;
       addCard(card);
       world.getAvatar(id)?.emote('🪪');
+      botsRef.current?.thank(id);
+      achieve('card');
       toast(`You swapped cards with ${card.name}. See them under Cards.`);
     }
   };
@@ -989,6 +1091,7 @@ function Venue(props: WorldViewProps) {
   };
 
   const emote = (e: string) => {
+    trackerRef.current?.count('reactions');
     if (sessionRef.current) sessionRef.current.emote(e);
     else worldRef.current?.localAvatar.emote(e);
   };
@@ -1021,6 +1124,7 @@ function Venue(props: WorldViewProps) {
       else {
         worldRef.current?.localAvatar.say(text);
         pushChat({ id: Date.now(), from: props.name, color: props.color, text, at: Date.now() });
+        botsRef.current?.hear();
       }
     }
     closeChat(true);
@@ -1425,6 +1529,7 @@ function Venue(props: WorldViewProps) {
       else if (e.code === 'KeyF') toggleFrontRow();
       else if (e.code === 'KeyR') toggleHand();
       else if (e.code === 'KeyE') giveCard();
+      else if (e.code === 'KeyG' && challenge.finishedAt) leave();
       else if (e.code === 'KeyK') togglePanel('cards');
       else if (e.code === 'KeyJ') togglePanel('wingmate');
       else if (e.code === 'KeyI' && inBooth && boothStates[inBooth]) togglePanel('booth');
@@ -1473,7 +1578,11 @@ function Venue(props: WorldViewProps) {
       if (fresh && Date.now() - lastNudge.current > 120_000) {
         lastNudge.current = Date.now();
         matchedRef.current.add(fresh.id);
-        toast(`Worth meeting: ${fresh.name} ${fresh.reason}.`, { label: 'Take me there', run: () => worldRef.current?.teleportTo(fresh.id) }, 9000);
+        trackerRef.current?.count('nudgesShown');
+        toast(`Worth meeting: ${fresh.name} ${fresh.reason}.`, { label: 'Take me there', run: () => {
+          trackerRef.current?.count('nudgesFollowed');
+          worldRef.current?.teleportTo(fresh.id);
+        } }, 9000);
       }
     };
     const first = setTimeout(check, panel === 'wingmate' ? 0 : 6000);
@@ -1536,7 +1645,8 @@ function Venue(props: WorldViewProps) {
   const secondsLeft = useCountdown(props.planLimitEndsAt ?? null);
   const recentChat = chat.filter((c) => chatOpen || Date.now() - c.at < 12000).slice(-6);
   // The walking tip would only repeat the labelled sticks (phones) or the key and mouse helpers (desktop).
-  const tip = TIPS.find((t) => !tipsDone.includes(t.id) && t.id !== 'move');
+  // The solo demo has its challenge list instead.
+  const tip = mode === 'solo' ? undefined : TIPS.find((t) => !tipsDone.includes(t.id) && t.id !== 'move');
   // Phones have little room, so each tip bows out on its own after a while.
   const tipId = tip?.id;
   useEffect(() => {
@@ -1706,6 +1816,10 @@ function Venue(props: WorldViewProps) {
           <span>💡 {here(touch ? tip.touch : tip.text)}</span>
           <button className="tip-skip" onClick={() => doneTip(tip.id)}>Got it</button>
         </div>
+      )}
+
+      {mode === 'solo' && !showHelp && !frontRow && !board && !panel && (
+        <ChallengeList state={challenge} touch={touch} secretDistance={() => goldenRef.current?.distance ?? null} nearSomeone={() => Boolean(worldRef.current?.nearest(3.5))} onSwap={giveCard} onFinish={leave} />
       )}
 
       {/* Chat */}
@@ -1898,10 +2012,20 @@ function Venue(props: WorldViewProps) {
         <div className="hud-pause" onClick={(e) => e.target === e.currentTarget && setShowHelp(false)}>
           <div className="pause-card">
             <h2>Welcome to {props.title}</h2>
-            <p className="muted">{here('Walk up to people to talk. Keynotes are through the big doors.')}</p>
+            <p className="muted">{mode === 'solo' ? 'Everyone here is a friendly bot, and nobody can see or hear you. Work the room: six small challenges, three minutes on the clock.' : here('Walk up to people to talk. Keynotes are through the big doors.')}</p>
             <button className="btn btn-primary btn-lg" onClick={() => { resumeAudio(); setShowHelp(false); if (!touch) void worldRef.current?.lock(); }}>
               {touch ? 'Tap to start' : 'Click to play'}
             </button>
+            <div className="starter-keys">
+              {(touch
+                ? [['🕹️', 'Left stick walks'], ['👀', 'Right stick looks'], ['🗣️', 'Walk up to people to talk'], ['🎉', 'Tap for confetti']]
+                : [['W A S D', 'walk'], ['Mouse', 'look around'], ['E', 'swap cards'], ['Click', 'confetti']]
+              ).map(([k, what]) => (
+                <span key={k}>{touch ? <i aria-hidden>{k}</i> : <kbd>{k}</kbd>} {what}</span>
+              ))}
+            </div>
+            <details className="all-keys">
+              <summary>All controls</summary>
             {touch ? (
               <div className="keys touch-keys">
                 <span>🕹️ Move stick, bottom left: push up to walk, sideways to {advancedTouch ? 'strafe' : 'turn'}</span>
@@ -1933,6 +2057,7 @@ function Venue(props: WorldViewProps) {
               <span><kbd>Esc</kbd> free the mouse</span>
             </div>
             )}
+            </details>
           </div>
         </div>
       )}
