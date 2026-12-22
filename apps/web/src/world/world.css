@@ -344,7 +344,7 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .zoom-label kbd { font-size: 0.72rem; }
 
 /* ---------- Desktop control helpers ---------- */
-.control-helpers { position: absolute; left: 16px; top: 92px; z-index: 4; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
+.control-helpers { position: absolute; left: 50%; bottom: 84px; transform: translateX(-50%); z-index: 4; display: flex; gap: 8px; pointer-events: none; }
 .control-helper { display: flex; align-items: center; gap: 10px; background: var(--hud-bg); border: 1px solid var(--hud-border); border-radius: 12px; padding: 6px 12px 6px 8px; font-size: 0.78rem; opacity: 0.92; transition: opacity 0.8s ease 0.8s, transform 0.8s ease 0.8s; }
 .control-helper.used { opacity: 0; transform: translateX(-12px); }
 .control-helper .keycaps { display: grid; grid-template-columns: repeat(3, 18px); grid-auto-rows: 18px; gap: 2px; }
@@ -385,8 +385,6 @@ kbd { display: inline-block; min-width: 1.5em; text-align: center; background: #
 .challenge .btn { background: var(--hud-accent); border-color: var(--hud-accent); color: #1d2027; margin-top: 8px; }
 .challenge-done { display: grid; gap: 2px; padding: 10px 12px; }
 .challenge-done .btn { justify-self: start; }
-.world:not(.touch):has(.challenge) .control-helpers { top: 312px; }
-@media (max-height: 640px) { .world:not(.touch):has(.challenge) .control-helpers { display: none; } }
 .world.touch .challenge { top: calc(max(8px, env(safe-area-inset-top)) + 28px); left: max(8px, env(safe-area-inset-left)); width: min(230px, calc(100vw - 150px)); font-size: 0.78rem; padding: 0 9px 6px; }
 .world.touch .challenge.folded { width: auto; padding-bottom: 0; }
 .world.touch:has(.challenge) .hud-toasts { top: calc(max(8px, env(safe-area-inset-top)) + 146px); }

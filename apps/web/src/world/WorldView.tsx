@@ -227,6 +227,7 @@ function Venue(props: WorldViewProps) {
   const [cards, setCards] = useState<Card[]>(() => loadJson<Card[]>(cardsKey, []));
   const [announcement, setAnnouncement] = useState<{ text: string; by: string; at: number } | null>(null);
   const [connection, setConnection] = useState<'connected' | 'reconnecting'>('connected');
+  const [graphics, setGraphics] = useState<'ok' | 'lost' | 'gone'>('ok');
   const [menuOpen, setMenuOpen] = useState(false);
   const [captionsOn, setCaptionsOn] = useState(false);
   const [levelOn, setLevelOn] = useState(true);
@@ -370,6 +371,7 @@ function Venue(props: WorldViewProps) {
   // Build the world once.
   useEffect(() => {
     const container = containerRef.current!;
+    let disposed = false;
     const world = new World(container, {
       mode: 'play',
       localId: room?.localParticipant.identity ?? 'me',
@@ -377,7 +379,18 @@ function Venue(props: WorldViewProps) {
       color: props.color,
       venue: props.venue,
     });
-    world.renderer.domElement.addEventListener('webglcontextlost', () => reportClientError('webgl', new Error('WebGL context lost')));
+    // The graphics driver can drop us (a sleeping phone, a busy laptop). It usually hands the canvas back.
+    let glTimer: ReturnType<typeof setTimeout> | undefined;
+    world.renderer.domElement.addEventListener('webglcontextlost', () => {
+      if (disposed) return;
+      reportClientError('webgl', new Error('WebGL context lost'));
+      setGraphics('lost');
+      glTimer = setTimeout(() => setGraphics('gone'), 6000);
+    });
+    world.renderer.domElement.addEventListener('webglcontextrestored', () => {
+      clearTimeout(glTimer);
+      setGraphics('ok');
+    });
     worldRef.current = world;
     world.localAvatar.setTagline(props.profile?.tag ?? '');
     world.localAvatar.setGoal(props.profile?.goal ?? '');
@@ -615,6 +628,8 @@ function Venue(props: WorldViewProps) {
     }, 120);
 
     return () => {
+      disposed = true;
+      clearTimeout(glTimer);
       clearInterval(mapTimer);
       tracker.stop();
       goldenRef.current?.dispose();
@@ -1780,6 +1795,12 @@ function Venue(props: WorldViewProps) {
       {seatHint && !frontRow && <div className="seat-hint" aria-hidden>Right-click to sit</div>}
 
       {connection === 'reconnecting' && <div className="hud-banner hud-banner-warn">Connection lost, reconnecting… you’ll be put back where you were.</div>}
+      {graphics !== 'ok' && (
+        <div className="hud-banner hud-banner-warn" role="alert">
+          {graphics === 'lost' ? 'Your graphics card took a breather. Bringing the venue back…' : 'The picture hasn’t come back. You can still hear everyone.'}
+          {graphics === 'gone' && <> <button className="btn btn-sm" onClick={() => window.location.reload()}>Reload the page</button></>}
+        </div>
+      )}
       {call && (
         <div className="hud-banner call-banner" role="status">
           <span>

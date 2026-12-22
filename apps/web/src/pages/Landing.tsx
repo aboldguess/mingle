@@ -38,7 +38,18 @@ function LiveBackdrop() {
             world.remoteBlast('show', from.addScaledVector(dir, 0.6), dir, ['#ff006e', '#ffbe0b', '#06d6a0', '#3a86ff'][Math.floor(Math.random() * 4)]!);
           }
         }, 1800);
+        // Nobody's looking: stop drawing. Saves a phone's battery while you read the prices.
+        let onScreen = true;
+        const settle = () => (onScreen && document.visibilityState === 'visible' ? world.start() : world.stop());
+        const seen = new IntersectionObserver(([e]) => {
+          onScreen = e!.isIntersecting;
+          settle();
+        });
+        seen.observe(ref.current);
+        document.addEventListener('visibilitychange', settle);
         cleanup = () => {
+          seen.disconnect();
+          document.removeEventListener('visibilitychange', settle);
           clearInterval(timer);
           bots.dispose();
           world.dispose();
@@ -152,7 +163,7 @@ export function LandingPage() {
             <div key={p.id} className={`card plan-card ${p.id === 'host' ? 'featured' : ''}`}>
               <div className="row spread">
                 <h3 style={{ margin: 0 }}>{p.name}</h3>
-                {p.id === 'host' && <span className="badge badge-brand">Most popular</span>}
+                {p.id === 'host' && <span className="badge badge-brand">Best for regulars</span>}
               </div>
               <div className="small muted">{p.tagline}</div>
               <div className="price">{pounds(p.monthlyPence)}<span className="muted small"> /month</span></div>

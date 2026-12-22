@@ -194,6 +194,9 @@ export function plaque(text: string, color: string, width = 1024, height = 256, 
   return canvasTexture(width, height, (ctx, w, h) => {
     ctx.clearRect(0, 0, w, h);
     ctx.font = font;
+    // Too long for the sign: smaller letters rather than missing ones.
+    const width = ctx.measureText(text).width;
+    if (width > w * 0.97) ctx.font = font.replace(/(\d+)px/, (_, px) => `${Math.floor((Number(px) * w * 0.97) / width)}px`);
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillStyle = color;

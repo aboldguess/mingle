@@ -4,6 +4,7 @@ import './world/world.css';
 import { lazy, StrictMode, Suspense } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
+import { ErrorBoundary, reloadOnce } from './components/ErrorBoundary';
 import { AppShell } from './components/AppShell';
 import { RequireAuth } from './components/RequireAuth';
 import { AuditLogPage } from './pages/AuditLog';
@@ -35,10 +36,14 @@ const LaunchPage = lazy(() => import('./pages/Launch').then((m) => ({ default: m
 const wait = (what: string) => <div className="world-loading">{what}</div>;
 
 installErrorReporting();
+window.addEventListener('vite:preloadError', (e) => {
+  if (reloadOnce()) e.preventDefault();
+});
 pulse('visit');
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
+    <ErrorBoundary>
     <SessionProvider>
       <BrowserRouter>
         <Routes>
@@ -76,5 +81,6 @@ createRoot(document.getElementById('root')!).render(
         </Routes>
       </BrowserRouter>
     </SessionProvider>
+    </ErrorBoundary>
   </StrictMode>,
 );

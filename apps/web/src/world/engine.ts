@@ -74,6 +74,44 @@ const SPRINT = 8.5;
 const JUMP = 7;
 const PARTICLES = 3000;
 
+/**
+ * Keeps the venue moving on slow phones and laptops: if frames run long, it
+ * lowers the resolution a step at a time, and raises it again only when there
+ * is plenty in hand. It gives up raising after being wrong, so it never flickers.
+ */
+export class Pace {
+  private n = 0;
+  private sum = 0;
+  private good = 0;
+  private ceiling: number;
+  constructor(private ratio: number, private readonly floor = Math.min(0.6, ratio)) {
+    this.ceiling = ratio;
+  }
+  /** Feed it each frame's seconds. Returns a new pixel ratio when it should change. */
+  frame(seconds: number): number | null {
+    // A hitch (a tab switch, a deck loading) says nothing about drawing speed.
+    if (seconds > 0.4) return null;
+    this.n++;
+    this.sum += seconds;
+    if (this.sum < 2) return null;
+    const mean = this.sum / this.n;
+    this.n = this.sum = 0;
+    if (mean > 1 / 32 && this.ratio > this.floor) {
+      this.good = 0;
+      this.ceiling = Math.max(this.floor, this.ratio * 0.95);
+      this.ratio = Math.max(this.floor, this.ratio * 0.8);
+      return this.ratio;
+    }
+    this.good = mean < 1 / 50 ? this.good + 1 : 0;
+    if (this.good >= 8 && this.ratio * 1.15 <= this.ceiling) {
+      this.good = 0;
+      this.ratio *= 1.15;
+      return this.ratio;
+    }
+    return null;
+  }
+}
+
 export type WorldMode = 'play' | 'attract';
 
 export class World {
@@ -143,6 +181,8 @@ export class World {
   private shownZoom = 1;
 
   blasterColor: string;
+  private sharpest: number;
+  private pace: Pace;
 
   constructor(
     private container: HTMLElement,
@@ -152,7 +192,9 @@ export class World {
     this.localId = opts.localId;
     this.blasterColor = opts.color;
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.sharpest = this.mode === 'attract' ? 1 : Math.min(window.devicePixelRatio, 2);
+    this.pace = new Pace(this.sharpest);
+    this.renderer.setPixelRatio(this.sharpest);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.domElement.className = 'world-canvas';
     this.renderer.domElement.tabIndex = 0;
@@ -604,7 +646,14 @@ export class World {
   // --------------------------------------------------------------------- loop
 
   private tick() {
-    const dt = Math.min(0.05, this.clock.getDelta());
+    const real = this.clock.getDelta();
+    const dt = Math.min(0.05, real);
+    // Slow graphics: draw fewer pixels rather than fewer frames.
+    const ratio = this.pace.frame(real);
+    if (ratio !== null) {
+      this.renderer.setPixelRatio(ratio);
+      this.resize();
+    }
     this.frame++;
     for (const hook of this.frameHooks) hook(dt);
     if (this.mode === 'play') this.updateLocal(dt);

@@ -693,7 +693,8 @@ function makeTag(name: string, color: string, tagline = '', goal = ''): THREE.Sp
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, w / 2 + 12, 58);
-    ctx.font = '500 34px system-ui, sans-serif';
+    // Long lines shrink to fit the tag rather than lose their ends.
+    ctx.font = `500 ${Math.floor(34 * Math.min(1, (w - 40) / Math.max(1, subW)))}px system-ui, sans-serif`;
     subs.forEach((t, i) => {
       ctx.fillStyle = i === 0 && tagline ? '#d8d2c4' : '#a9d3b6';
       ctx.fillText(t, w / 2, 118 + i * 50);

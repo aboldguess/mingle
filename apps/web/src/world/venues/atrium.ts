@@ -91,7 +91,8 @@ export const ATRIUM: VenueDef = {
     { type: 'light', kind: 'point', color: '#ffe2b8', intensity: 12, distance: 12, x: 17, y: 3, z: 15 },
   ],
   groupTables: [[-6, 6], [6, 6], [-10, 15], [10, 12], [-4, 14], [4, 16], [-5, 21], [8, 21]],
-  spawn: { rect: { minX: -8, maxX: 8, minZ: 28.2, maxZ: 29.2 }, yaw: 0 },
+  // Clear of the mascot, so the first thing you see is the room and the people in it.
+  spawn: { rect: { minX: 4.5, maxX: 9, minZ: 26, maxZ: 29.2 }, yaw: 0.2 },
   waypoints: [
     [13.6, 10], [13.6, 18], // bar
     [-14, 22.5], [-16.5, 26], [14, 24], [16, 27.5], // pods

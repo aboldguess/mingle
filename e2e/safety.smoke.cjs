@@ -42,6 +42,7 @@ function check(cond, msg) {
   await host.waitForSelector('text=Open a venue now');
   check(await host.isVisible('.verify-banner'), 'new accounts are asked to confirm their email');
   await host.click('text=Open a venue now');
+  await host.click('.modal button:has-text("Open The Atrium")');
   await host.waitForURL(/\/m\//);
   const url = host.url();
   await host.waitForSelector('.studio');
