@@ -73,8 +73,10 @@ async function expectFits(page, label) {
     // Step up to the podium and put the deck up.
     await p.evaluate(() => window.__mingleWorld.teleport(5.6, -28.95, Math.PI));
     await p.waitForTimeout(800);
+    // The file picker lives in the podium's slide library, so open that first (as a presenter would).
+    await p.locator('.screen-bar button:has-text("Slides")').dispatchEvent('click');
     await p.setInputFiles('input[type=file][accept*=pdf]', deck);
-    await p.waitForSelector('.slide-bar:has-text("Slide 1 of")', { timeout: 60000 });
+    await p.waitForSelector('.screen-bar:has-text("Slide 1 of")', { timeout: 60000 });
     // dispatchEvent: on a phone the HUD layout is someone else's business here.
     // Phones keep Front row under ⋯ More.
     if (!(await p.locator('.hud-btn:has-text("Front row")').count())) await p.locator('.hud-btn:has-text("More")').dispatchEvent('click');
