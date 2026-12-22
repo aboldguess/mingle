@@ -1,3 +1,4 @@
+import { pulse } from '../pulse';
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, pounds, type Meeting, type OrgDetails, type PlansResponse } from '../api';
@@ -52,6 +53,7 @@ export function OpenVenueModal({ details, start, onClose }: { details: OrgDetail
 
   const create = async (inVenue: string) => {
     const { meeting } = await api<{ meeting: Meeting }>(`/orgs/${orgId}/meetings`, { body: { title: `${details.org.name} mixer`, venueId: inVenue } });
+    pulse('event_created');
     try {
       localStorage.setItem(LAST_VENUE_KEY, venueId);
     } catch {

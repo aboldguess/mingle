@@ -73,6 +73,7 @@ export function AppShell() {
           <div className="small muted nav-heading">You</div>
           <NavLink to="/passport">Passport</NavLink>
           <NavLink to="/connections">People you met</NavLink>
+          {me.isPlatformAdmin && <NavLink to="/launch">Launch numbers</NavLink>}
         </nav>
         <div className="spacer" />
         <div className="small muted" style={{ marginTop: '1rem' }}>

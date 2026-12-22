@@ -67,7 +67,7 @@ account, organisation, LiveKit and Stripe plumbing.
 
 1. ~~**Nothing about a person survives an event.**~~ Done in chunk 2 (2026-12-01): the Passport and
    the connections book live on the account, and guests can save theirs by email.
-2. **We cannot show the value.** No event analytics, no product analytics. An organiser cannot see
+2. **We could not show the value** (fixed in chunk 3). No event analytics, no product analytics. An organiser cannot see
    how many conversations happened or who met whom, and we cannot see where people drop off.
 3. **Pricing is Zoom-shaped.** Plans charge per host seat and cut free events off at 40 minutes. An
    event organiser thinks in events and attendees, and being cut off mid-keynote is the opposite of
@@ -314,23 +314,21 @@ alongside chunk 1 (PR #123), tested end to end by `e2e/passport.smoke.cjs`.
   sponsor staff and attendee, by email. Roles ride in the join token and show as badges in the
   People list. Event staff skip the door queue.
 
-### Chunk 3: Measure everything that matters
+### Chunk 3: Measure everything that matters (done)
 
-The numbers in section 4, for organisers and for us.
+Shipped 2026-12-22. How it works and what is kept: [MEASUREMENT.md](MEASUREMENT.md).
 
-- Clients report **interaction events** in small batches: conversation started/ended (pair, zone,
-  duration), match nudge shown/followed, card swapped, zone entered/left, talk watched, gesture and
-  emote counts. The server rolls them up per event. Raw position trails are not stored.
-- **Organiser dashboard and post-event report**: attendance, the drop-off curve, meaningful
-  conversations, people met per attendee, matches acted on, cards swapped, talk attendance, ratings,
-  a heatmap of where people gathered. PDF export.
-- **One-tap rating** at leave: "Was this worth your time?" plus optional comment.
-- **Product analytics** (PostHog, EU hosted or self-hosted) for funnels: landing, demo, sign-up,
-  first event, second event, upgrade. Cookie consent respected.
-- **Cost meter**: media minutes per event from LiveKit webhooks, giving cost per attendee-hour.
+- Browsers add up conversations, talks watched, reactions, introductions taken up and where people
+  stood, and send a summary every 30 seconds. Position trails never leave the browser.
+- **Organiser report** at `/report/<code>`, live during the event and emailed afterwards: attendance
+  and drop-off, conversations of a minute or more, people met each, cards, talks, ratings and
+  comments, a heat map, an unnamed who-met-whom picture, a spreadsheet, and print to PDF.
+- **One-tap rating** and a shareable scorecard when people leave.
+- **Launch numbers** at `/launch` for whoever runs the server: visits, demo, sign-up and first event
+  by source. Built in rather than PostHog, so there is no cookie banner and no third party.
+- **Cost meter**: media hours from LiveKit webhooks, on the same page.
 
-**Done when:** after a pilot event the organiser receives a report they would forward to their boss,
-and we can see our conversion funnel and margin. *Size: M.*
+Still to come: cost per attendee-hour in pounds, once the hosting choice is made.
 
 ### Chunk 4: Start charging (monetisation v1)
 

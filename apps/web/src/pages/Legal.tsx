@@ -13,7 +13,7 @@ import { useSite, type SiteInfo } from '../site';
 type Doc = 'terms' | 'privacy' | 'cookies' | 'conduct';
 
 const TITLES: Record<Doc, string> = { terms: 'Terms of use', privacy: 'Privacy notice', cookies: 'Cookies and local storage', conduct: 'Code of conduct' };
-const UPDATED = '30 November 2026';
+const UPDATED = '22 December 2026';
 
 export function LegalPage({ doc }: { doc: Doc }) {
   const site = useSite();
@@ -78,6 +78,8 @@ function Privacy({ site, contact }: { site: SiteInfo; contact: ReactNode }) {
           <tr><td>Audit log of sign-ins and admin actions, with IP address</td><td>Security and accountability (legitimate interests)</td><td>Up to 12 months</td></tr>
           <tr><td>Reports you make or that are made about you, and event bans</td><td>Keeping events safe (legitimate interests)</td><td>Up to 12 months</td></tr>
           <tr><td>Billing: Stripe customer and subscription ids (no card details)</td><td>To take payment (contract, legal obligation)</td><td>As long as the law requires</td></tr>
+          <tr><td>What you did at an event, added up: how long you stayed, how long you talked with each person, talks watched, reactions, and your answer to “was it worth your time?”. Your route round the venue is never sent</td><td>To give the organiser a report without names, and to improve Mingle (legitimate interests)</td><td>Up to 12 months</td></tr>
+          <tr><td>Counts of visits, the site they came from and how far they got, with nothing that identifies you; demo feedback you choose to send</td><td>To see what's working (legitimate interests)</td><td>Counts are kept; feedback up to 12 months</td></tr>
           <tr><td>Error reports from your browser (message, page, browser name)</td><td>Fixing faults (legitimate interests)</td><td>Briefly, in rotating server logs</td></tr>
         </tbody>
       </table>
@@ -100,6 +102,7 @@ function Cookies() {
         <tbody>
           <tr><td><code>mingle_session</code></td><td>Cookie</td><td>Keeps you signed in</td><td>30 days, or until you sign out</td></tr>
           <tr><td><code>mingle_guest</code></td><td>Cookie</td><td>Recognises a guest who rejoins an event, so a host's ban sticks</td><td>1 year</td></tr>
+          <tr><td><code>mingle.source</code>, <code>mingle.step.*</code></td><td>Session storage</td><td>Which site you came from, and which steps this tab has already counted, so nobody is counted twice</td><td>Until you close the tab</td></tr>
           <tr><td><code>mingle.*</code></td><td>Local storage</td><td>Your avatar, name tag, collected business cards, people you blocked and which tips you've seen, kept in your browser only</td><td>Until you clear it</td></tr>
         </tbody>
       </table>

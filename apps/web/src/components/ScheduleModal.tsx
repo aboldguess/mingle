@@ -1,3 +1,4 @@
+import { pulse } from '../pulse';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { api, type Meeting } from '../api';
 import { useOrg } from './AppShell';
@@ -124,6 +125,7 @@ export function ScheduleModal({ orgId, meeting, onClose, onCreated }: { orgId: s
       const { meeting: saved } = editing
         ? await api<{ meeting: Meeting }>(`/meetings/${meeting!.code}`, { method: 'PATCH', body })
         : await api<{ meeting: Meeting }>(`/orgs/${orgId}/meetings`, { body });
+      if (!editing) pulse('event_created');
       if (cover) {
         const blob = await toCoverJpeg(cover.file);
         const res = await fetch(`/api/meetings/${saved.code}/cover`, { method: 'PUT', headers: { 'content-type': 'image/jpeg' }, body: blob });

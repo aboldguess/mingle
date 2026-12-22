@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api, buildIcs, formatWhen, type Meeting } from '../api';
 import { useOrg } from '../components/AppShell';
 import { OpenVenueModal } from '../components/OpenVenueModal';
@@ -101,6 +101,7 @@ export function DashboardPage() {
                   <a className="btn btn-sm" href={`/e/${m.code}`} target="_blank" rel="noreferrer">Event page</a>
                   <button className="btn btn-sm" onClick={() => copy(m)} title="Copy the event page link to share">{copied === m.id ? 'Copied!' : 'Copy link'}</button>
                   <button className="btn btn-sm" onClick={() => setRegs(m)}>Registrations</button>
+                  {(m.status === 'live' || m.status === 'ended') && <Link className="btn btn-sm" to={`/report/${m.code}`}>Report</Link>}
                   {scope === 'upcoming' && <button className="btn btn-sm" onClick={() => setEditing(m)}>Edit</button>}
                   <button className="btn btn-sm" onClick={() => downloadIcs(m)} title="Add to calendar">📅</button>
                   {scope === 'upcoming' && <button className="btn btn-sm btn-danger" onClick={() => cancel(m)}>Cancel</button>}

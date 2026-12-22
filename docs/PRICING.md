@@ -66,7 +66,8 @@ venue and catering.
 | Files kept after the event | 30 days | 1 year | While subscribed |
 | Attendee list and CSV export | Yes | Yes | Yes |
 | Sponsors with booths and lead reports (chunk 7) | No | 2 per event | No limit |
-| Event analytics and CRM export (chunks 3 and 4) | No | Basic | Full |
+| Event report (attendance, conversations, ratings; see MEASUREMENT.md) | Headline numbers | Adds the curve, talks and comments | Adds the heat map, who-met-whom and spreadsheet |
+| CRM export (chunk 4) | No | No | Yes |
 | Support | Community | Email | Priority email |
 
 Annual billing gives two months free. Pilot organisers get a coupon.
@@ -129,4 +130,5 @@ regulars, and the biggest pass is still a fraction of a single room hire.
 | Team members | Enforced when inviting. |
 | Branding | The in-venue signage tool is locked with a one-line hint on Free. |
 | Debrief pack | Built: delegates who attended or registered download every deck, file and saved whiteboard (one zip or file by file). Uploads and screens work on every plan; files are kept for the plan's `fileRetentionDays` after the event. |
-| Breakout rooms, venues, signage, sponsors, analytics | Limits are defined; enforced when each feature lands. Their unlocks show "coming soon" until then. |
+| Event report | Built: Free gets the headline numbers, so every organiser sees whether people met; Host and Pro add detail. An Event Pass unlocks the full report, including for an event that has finished. |
+| Breakout rooms, venues, signage, sponsors | Limits are defined; enforced when each feature lands. Their unlocks show "coming soon" until then. |

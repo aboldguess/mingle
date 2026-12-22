@@ -1,3 +1,4 @@
+import { pulse } from '../pulse';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
@@ -92,6 +93,7 @@ export function SignupPage() {
     setError(null);
     try {
       const res = await api<{ orgId: string }>('/auth/signup', { body: { ...form, orgName: form.orgName || undefined } });
+      pulse('signup');
       await refresh();
       navigate(next ? safeNext(next) : `/app/${res.orgId}`, { replace: true });
     } catch (err) {

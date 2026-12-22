@@ -1,3 +1,4 @@
+import { pulse } from '../pulse';
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, ApiError, type SavedVenue } from '../api';
@@ -83,6 +84,7 @@ export function BuildPage() {
   );
 
   // Work out what to open from the address.
+  useEffect(() => pulse('build'), []);
   useEffect(() => {
     let live = true;
     (async () => {
