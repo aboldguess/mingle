@@ -1,3 +1,4 @@
+import { isOperator } from './insights.js';
 import { and, eq, ne, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import { z } from 'zod';
@@ -165,7 +166,7 @@ export const authRoutes: FastifyPluginAsync = async (app) => {
       .innerJoin(organizations, eq(organizations.id, memberships.orgId))
       .where(eq(memberships.userId, user.id))
       .orderBy(memberships.createdAt);
-    return { user: publicUser(user), orgs, isPlatformAdmin: config.PLATFORM_ADMIN_EMAILS.includes(user.email.toLowerCase()) };
+    return { user: publicUser(user), orgs, isPlatformAdmin: isOperator(config, user) };
   });
 
   app.patch('/me', async (req) => {

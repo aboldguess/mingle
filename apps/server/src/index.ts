@@ -7,6 +7,7 @@ import { buildWordList } from './lib/filter.js';
 import { createAlerter } from './services/alerts.js';
 import { createLiveKitService } from './services/livekit.js';
 import { createMailer } from './services/mailer.js';
+import { sendReports } from './services/insights.js';
 import { purgeExpiredData } from './services/retention.js';
 
 async function main() {
@@ -35,10 +36,12 @@ async function main() {
   const purge = () => purgeExpiredData(db).catch((err) => app.log.error({ err }, 'data retention purge failed'));
   void purge();
   const purger = setInterval(purge, 60 * 60 * 1000);
+  const reporter = setInterval(() => void sendReports({ db, mailer, appUrl: config.APP_URL }).catch((err) => app.log.error({ err }, 'sending event reports failed')), 60 * 1000);
 
   const shutdown = async (signal: string) => {
     app.log.info({ signal }, 'shutting down');
     clearInterval(purger);
+    clearInterval(reporter);
     await app.close();
     await pool.end();
     process.exit(0);

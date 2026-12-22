@@ -64,6 +64,13 @@
       "when": 1797955708199,
       "tag": "0008_venue_builder",
       "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1797958202031,
+      "tag": "0009_insights",
+      "breakpoints": true
     }
   ]
 }

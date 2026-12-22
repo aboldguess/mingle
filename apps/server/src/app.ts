@@ -24,6 +24,7 @@ import { venueRoutes } from './routes/venues.js';
 import { fileRoutes } from './routes/files.js';
 import { eventRoutes } from './routes/events.js';
 import { safetyRoutes } from './routes/safety.js';
+import { insightRoutes } from './routes/insights.js';
 import type { Alerter } from './services/alerts.js';
 import type { MediaService } from './services/livekit.js';
 import type { Mailer } from './services/mailer.js';
@@ -140,6 +141,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
   await app.register(eventRoutes, { prefix: '/api' });
   await app.register(boothRoutes, { prefix: '/api' });
   await app.register(fileRoutes, { prefix: '/api' });
+  await app.register(insightRoutes, { prefix: '/api' });
 
   // Serve the built SPA from the same origin in production.
   if (config.WEB_DIST_DIR && fs.existsSync(config.WEB_DIST_DIR)) {

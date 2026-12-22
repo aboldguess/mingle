@@ -85,6 +85,7 @@ services:
       MAIL_FROM: ${MAIL_FROM:-Mingle <no-reply@localhost>}
       OPERATOR_NAME: ${OPERATOR_NAME:-The operator of this Mingle server}
       CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+      PLATFORM_ADMIN_EMAILS: ${PLATFORM_ADMIN_EMAILS:-}
       ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
       BLOCKED_WORDS: ${BLOCKED_WORDS:-}
       # Empty switches PowerPoint support off (the mingle tool does that for --no-office).

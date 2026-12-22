@@ -374,7 +374,8 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
 
   app.post<{ Params: { code: string } }>(
     '/meetings/:code/join',
-    { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } },
+    // Generous, because a whole office can arrive from one address in the same minute.
+    { config: { rateLimit: { max: 120, timeWindow: '1 minute' } } },
     async (req, reply) => {
       const access = await loadMeeting(db, req.params.code, req.user);
       const { meeting, org } = access;

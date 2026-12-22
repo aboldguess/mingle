@@ -161,6 +161,8 @@ export const meetings = pgTable(
     screens: jsonb('screens').$type<Record<string, ScreenState>>().notNull().default({}),
     startedAt: timestamp('started_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
+    /** When the organiser was emailed the event's report. */
+    reportSentAt: timestamp('report_sent_at', { withTimezone: true }),
     createdAt: createdAt(),
   },
   (t) => [
@@ -534,3 +536,98 @@ export const eventVenues = pgTable('event_venues', {
 
 export type VenueRow = typeof venues.$inferSelect;
 export type EventFile = typeof eventFiles.$inferSelect;
+
+// ----- Measurement (docs/MEASUREMENT.md). Rolled-up numbers only: position trails never reach the server. -----
+
+/** What one person did at an event, added up. */
+export const eventActivity = pgTable(
+  'event_activity',
+  {
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    identity: text('identity').notNull(),
+    seconds: integer('seconds').notNull().default(0),
+    /** Time in the main hall or on stage while something was on the big screen. */
+    talkSeconds: integer('talk_seconds').notNull().default(0),
+    nudgesShown: integer('nudges_shown').notNull().default(0),
+    nudgesFollowed: integer('nudges_followed').notNull().default(0),
+    reactions: integer('reactions').notNull().default(0),
+    confetti: integer('confetti').notNull().default(0),
+    /** Seconds connected to the media server, from its webhooks: what the event costs to run. */
+    mediaSeconds: integer('media_seconds').notNull().default(0),
+    lastSeenAt: timestamp('last_seen_at', { withTimezone: true }),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.identity] })],
+);
+
+/** Who was there in each five-minute slot, for the attendance curve. `slot` is unix time / 300. */
+export const eventPresence = pgTable(
+  'event_presence',
+  {
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    slot: integer('slot').notNull(),
+    identity: text('identity').notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.slot, t.identity] })],
+);
+
+/** Seconds one person spent in conversation with another, as their own browser saw it. Each side reports; reports take the longer. */
+export const eventEncounters = pgTable(
+  'event_encounters',
+  {
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    fromIdentity: text('from_identity').notNull(),
+    toIdentity: text('to_identity').notNull(),
+    seconds: integer('seconds').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.fromIdentity, t.toIdentity] })],
+);
+
+/** Person-seconds spent on each square metre of the floor. Not tied to anyone. */
+export const eventHeat = pgTable(
+  'event_heat',
+  {
+    meetingId: uuid('meeting_id')
+      .notNull()
+      .references(() => meetings.id, { onDelete: 'cascade' }),
+    x: integer('x').notNull(),
+    z: integer('z').notNull(),
+    seconds: integer('seconds').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.meetingId, t.x, t.z] })],
+);
+
+/** "Was this worth your time?", after an event or the solo demo (no meeting). */
+export const feedback = pgTable(
+  'feedback',
+  {
+    id: id(),
+    meetingId: uuid('meeting_id').references(() => meetings.id, { onDelete: 'cascade' }),
+    /** Set for events, so changing your mind replaces your answer. */
+    identity: text('identity'),
+    /** 1 = no, 2 = sort of, 3 = yes. */
+    rating: integer('rating').notNull(),
+    comment: text('comment').notNull().default(''),
+    /** Demo feedback: where the visitor came from (see funnelDaily). */
+    source: text('source'),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex('feedback_meeting_identity_unique').on(t.meetingId, t.identity), index('feedback_created_idx').on(t.createdAt)],
+);
+
+/** How many visits reached each step, per day and source. Counts only: no ids, no cookies. */
+export const funnelDaily = pgTable(
+  'funnel_daily',
+  {
+    day: text('day').notNull(),
+    step: text('step').notNull(),
+    source: text('source').notNull(),
+    count: integer('count').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.day, t.step, t.source] })],
+);

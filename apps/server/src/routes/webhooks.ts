@@ -1,7 +1,7 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { FastifyPluginAsync } from 'fastify';
 import type Stripe from 'stripe';
-import { meetings, organizations, stripeEvents } from '../db/schema.js';
+import { eventActivity, eventAttendees, meetings, organizations, stripeEvents } from '../db/schema.js';
 import { audit } from '../lib/audit.js';
 import { badRequest } from '../lib/errors.js';
 import { markAddonPaid, planForSubscription } from './billing.js';
@@ -106,6 +106,23 @@ export const webhookRoutes: FastifyPluginAsync = async (app) => {
         .update(meetings)
         .set({ status: 'ended', endedAt: new Date(), startedAt: null })
         .where(and(eq(meetings.code, code), eq(meetings.status, 'live')));
+    }
+    // What each person's connection cost us in media time, for the operator's launch page.
+    const who = event.participant?.identity;
+    const joinedAt = Number(event.participant?.joinedAt ?? 0);
+    if (code && who && joinedAt && event.event === 'participant_left') {
+      const mediaSeconds = Math.min(86_400, Math.max(0, Math.round((Number(event.createdAt) || Date.now() / 1000) - joinedAt)));
+      const [here] = await db
+        .select({ meetingId: eventAttendees.meetingId })
+        .from(eventAttendees)
+        .innerJoin(meetings, eq(meetings.id, eventAttendees.meetingId))
+        .where(and(eq(meetings.code, code), eq(eventAttendees.identity, who)));
+      if (here) {
+        await db
+          .insert(eventActivity)
+          .values({ meetingId: here.meetingId, identity: who, mediaSeconds })
+          .onConflictDoUpdate({ target: [eventActivity.meetingId, eventActivity.identity], set: { mediaSeconds: sql`${eventActivity.mediaSeconds} + ${mediaSeconds}` } });
+      }
     }
     return { received: true };
   });

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNotNull, lt, or, sql } from 'drizzle-orm';
 import type { Db } from '../db/client.js';
 import { auditLogs, emailTokens, eventFiles, meetings, organizations, reports, sessions } from '../db/schema.js';
 import { entitlementsFor } from './entitlements.js';
+import { purgeInsights } from './insights.js';
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -16,6 +17,7 @@ export async function purgeExpiredData(db: Db, now = new Date()) {
   await db.delete(auditLogs).where(lt(auditLogs.createdAt, ago(365)));
   await db.delete(reports).where(lt(reports.createdAt, ago(365)));
   await purgeEventFiles(db, now);
+  await purgeInsights(db, now);
 }
 
 /**

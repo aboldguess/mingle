@@ -38,7 +38,7 @@ export type Feature = (typeof FEATURES)[number];
  * feature missing from this list is shown as "coming soon" and cannot be
  * bought, so nobody pays for something that isn't there.
  */
-export const BUILT_FEATURES: ReadonlySet<Feature> = new Set<Feature>(['branding', 'allVenues', 'premiumVenues', 'venueBuilder', 'prioritySupport', 'debriefPack']);
+export const BUILT_FEATURES: ReadonlySet<Feature> = new Set<Feature>(['branding', 'allVenues', 'premiumVenues', 'venueBuilder', 'prioritySupport', 'debriefPack', 'analytics']);
 /** Whether more breakout rooms than the venue's standard two can be used yet. */
 export const EXTRA_BREAKOUT_ROOMS_BUILT = false;
 
@@ -81,6 +81,7 @@ export const PLANS: Record<PlanId, Plan> = {
       { text: 'Slides on the big screen (PDF and PowerPoint)' },
       { text: 'Business cards, connections book and LinkedIn' },
       { text: 'Event page, registration and attendee CSV' },
+      { text: 'Headline numbers after every event' },
     ],
   },
   host: {
@@ -97,6 +98,7 @@ export const PLANS: Record<PlanId, Plan> = {
       { text: 'Your branding, no Mingle sign', feature: 'branding' },
       { text: 'Debrief pack for delegates', feature: 'debriefPack' },
       { text: 'All standard venues', feature: 'allVenues' },
+      { text: 'Event report with attendance and talk numbers' },
       { text: '10 organisers' },
     ],
   },
@@ -113,7 +115,7 @@ export const PLANS: Record<PlanId, Plan> = {
       { text: 'Unlimited breakout rooms', built: EXTRA_BREAKOUT_ROOMS_BUILT },
       { text: 'Venue builder: design your own venue', feature: 'venueBuilder' },
       { text: 'Premium venues', feature: 'premiumVenues' },
-      { text: 'Sponsors, analytics and CRM export', feature: 'analytics' },
+      { text: 'Full event report: heat map, who-met-whom and spreadsheet', feature: 'analytics' },
       { text: 'Unlimited organisers' },
       { text: 'Priority support', feature: 'prioritySupport' },
     ],
