@@ -854,12 +854,16 @@ export class World {
     const p = this.remotePosition(id);
     const r = this.remotes.get(id);
     if (!p || !r) return false;
-    for (const dist of [1.6, 2.2, 1.2]) {
-      for (const turn of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]) {
-        const a = r.yaw + turn;
-        const x = p.x - Math.sin(a) * dist;
-        const z = p.z - Math.cos(a) * dist;
-        if (this.teleport(x, z, Math.atan2(-(p.x - x), -(p.z - z)))) return true;
+    // Beside them on their own level first, not up on the table they're standing at.
+    for (const anyLevel of [false, true]) {
+      for (const dist of [1.6, 2.2, 1.2]) {
+        for (const turn of [0, 0.6, -0.6, 1.2, -1.2, Math.PI]) {
+          const a = r.yaw + turn;
+          const x = p.x - Math.sin(a) * dist;
+          const z = p.z - Math.cos(a) * dist;
+          if (!anyLevel && Math.abs(groundAt(this.solid, x, z, 5, RADIUS, STEP_UP) - p.y) > STEP_UP) continue;
+          if (this.teleport(x, z, Math.atan2(-(p.x - x), -(p.z - z)))) return true;
+        }
       }
     }
     return false;
