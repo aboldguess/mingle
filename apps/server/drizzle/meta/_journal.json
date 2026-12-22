@@ -57,6 +57,13 @@
       "when": 1796747642639,
       "tag": "0007_event_files",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1797955708199,
+      "tag": "0008_venue_builder",
+      "breakpoints": true
     }
   ]
 }

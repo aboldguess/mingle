@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Avatar } from './avatar';
-import { blocked, type Box, buildVenue, getVenueDef, groundAt, type Venue, type Zone } from './venue';
+import { blocked, type Box, buildVenue, groundAt, resolveVenue, type Venue, type VenueDef, type Zone } from './venue';
 
 /** What every client broadcasts about itself several times a second. */
 export interface PlayerState {
@@ -146,7 +146,7 @@ export class World {
 
   constructor(
     private container: HTMLElement,
-    opts: { mode: WorldMode; localId: string; name: string; color: string; venue?: string },
+    opts: { mode: WorldMode; localId: string; name: string; color: string; venue?: string | VenueDef },
   ) {
     this.mode = opts.mode;
     this.localId = opts.localId;
@@ -158,7 +158,7 @@ export class World {
     this.renderer.domElement.tabIndex = 0;
     container.appendChild(this.renderer.domElement);
 
-    this.venue = buildVenue(getVenueDef(opts.venue));
+    this.venue = buildVenue(resolveVenue(opts.venue));
     const sky = this.venue.sky;
     this.scene.background = skyGradient(sky.top, sky.mid, sky.bottom);
     this.scene.fog = new THREE.Fog(sky.fog, sky.fogNear ?? 45, sky.fogFar ?? 110);
@@ -214,7 +214,7 @@ export class World {
     this.remotes.clear();
     this.localAvatar.dispose();
     this.scene.traverse((o) => {
-      if (o instanceof THREE.Mesh) {
+      if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
         o.geometry.dispose();
         const mats = Array.isArray(o.material) ? o.material : [o.material];
         for (const m of mats) {

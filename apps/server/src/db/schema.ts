@@ -13,6 +13,7 @@ import {
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core';
+import type { Blueprint } from '../blueprint.js';
 
 const bytea = customType<{ data: Buffer }>({ dataType: () => 'bytea' });
 
@@ -500,4 +501,36 @@ export const eventAttendees = pgTable(
   (t) => [primaryKey({ columns: [t.meetingId, t.identity] }), index('event_attendees_user_idx').on(t.userId)],
 );
 
+/** Venues an organisation designed in the venue builder. Events use one with venue_id 'v_<id>'. */
+export const venues = pgTable(
+  'venues',
+  {
+    id: id(),
+    orgId: uuid('org_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    /** Always the output of parseBlueprint. */
+    blueprint: jsonb('blueprint').$type<Blueprint>().notNull(),
+    /** Goes up with every save, so two people editing can't overwrite each other unseen. */
+    version: integer('version').notNull().default(1),
+    createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+    createdAt: createdAt(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+    /** Deleted from the list. The row stays, so events already set in it still open. */
+    archivedAt: timestamp('archived_at', { withTimezone: true }),
+  },
+  (t) => [index('venues_org_idx').on(t.orgId, t.updatedAt)],
+);
+
+/** The layout a live event opened with. Everyone in the room must be standing in the same building, whatever is saved meanwhile. */
+export const eventVenues = pgTable('event_venues', {
+  meetingId: uuid('meeting_id')
+    .primaryKey()
+    .references(() => meetings.id, { onDelete: 'cascade' }),
+  venueId: text('venue_id').notNull(),
+  blueprint: jsonb('blueprint').$type<Blueprint>().notNull(),
+});
+
+export type VenueRow = typeof venues.$inferSelect;
 export type EventFile = typeof eventFiles.$inferSelect;

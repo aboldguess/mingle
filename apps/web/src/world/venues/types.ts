@@ -46,6 +46,13 @@ export interface WallSide {
   style?: WallStyle;
   /** Wall thickness in metres (default 0.5); cubicle partitions are thin. */
   thick?: number;
+  /** Build the wall only along this stretch of the side, [from, to]; default the whole side. */
+  span?: [number, number];
+}
+
+/** One stretch of wall on one side of a room, for rooms whose sides are shared with several neighbours. */
+export interface WallRun extends WallSide {
+  side: Side;
 }
 
 export interface StageDef {
@@ -65,6 +72,8 @@ export interface StageDef {
   /** Ceiling with light strips over the hall. */
   ceiling?: string;
   idleText?: string;
+  /** Whose event it is, on the idle big screen. Default: Mingle's own card. */
+  idleBrand?: { title: string; line: string; color: string; image?: string };
 }
 
 export interface BreakoutDef {
@@ -85,6 +94,8 @@ export interface BreakoutDef {
    * where whoever calls a meeting in this room stands, facing `yaw`.
    */
   lead?: { x: number; z: number; yaw: number };
+  /** How far the board wall's face is from the room's edge. Worked out from `sides` when left out. */
+  inset?: number;
 }
 
 export interface RoomDef {
@@ -97,6 +108,8 @@ export interface RoomDef {
   walls: WallStyle;
   /** Which sides get a wall. A side left out has none (open, or built by the neighbouring room). */
   sides: Partial<Record<Side, WallSide>>;
+  /** More walls, a stretch at a time (saved venues from the builder use these instead of `sides`). */
+  runs?: WallRun[];
   stage?: StageDef;
   breakout?: BreakoutDef;
   /** Door sign over the first door of this side. */
@@ -112,7 +125,7 @@ export type PropDef =
   | { type: 'box'; rect: Rect; top: number; bottom?: number; color: string; collide?: boolean }
   | { type: 'plaque'; text: string; x: number; y: number; z: number; rotY?: number; w: number; h: number; color: string; font?: string }
   | { type: 'banner'; role?: 'sponsor'; lines: string[]; bg: string; fg: string; x: number; y: number; z: number; rotY?: number; w: number; h: number }
-  | { type: 'logo'; text: string; color: string; x: number; y: number; z: number; rotY?: number; w: number; h: number }
+  | { type: 'logo'; text: string; image?: string; color: string; x: number; y: number; z: number; rotY?: number; w: number; h: number }
   | { type: 'light'; kind: 'point'; color: string; intensity: number; distance: number; x: number; y: number; z: number }
   | { type: 'firePit'; x: number; z: number }
   | { type: 'stringLights'; from: [number, number, number]; to: [number, number, number]; color?: string }
@@ -130,11 +143,17 @@ export type PropDef =
   /** A low coffee table. */
   | { type: 'coffeeTable'; rect: Rect; color?: string }
   /** Ceiling over a rectangle, with light panels. */
-  | { type: 'ceiling'; rect: Rect; y: number; color?: string }
+  | { type: 'ceiling'; rect: Rect; y: number; color?: string; panel?: string }
   /** The view through the windows: lawns, paths, trees, a lake and modern lab buildings around the building's footprint. */
   | { type: 'sciencePark'; around: Rect; seed?: number }
   /** An espresso machine on a counter. */
-  | { type: 'espresso'; x: number; y: number; z: number; rotY?: number };
+  | { type: 'espresso'; x: number; y: number; z: number; rotY?: number }
+  /** A freestanding screen showing whatever the big screen shows. */
+  | { type: 'relay'; x: number; z: number; rotY?: number; w: number }
+  /** A floor lamp: a glowing globe on a pole. */
+  | { type: 'lamp'; x: number; z: number; color?: string }
+  /** Stars all around, for venues in orbit. */
+  | { type: 'stars'; seed?: number };
 
 /** An exhibitor booth slot. The booth opens onto the side it faces. */
 export interface BoothSlot {

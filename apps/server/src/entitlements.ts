@@ -25,6 +25,8 @@ export const FEATURES = [
   'allVenues',
   /** Premium venues. */
   'premiumVenues',
+  /** Save venues made in the venue builder, and hold events in them. */
+  'venueBuilder',
   /** Event analytics and CRM export. */
   'analytics',
   'prioritySupport',
@@ -36,7 +38,7 @@ export type Feature = (typeof FEATURES)[number];
  * feature missing from this list is shown as "coming soon" and cannot be
  * bought, so nobody pays for something that isn't there.
  */
-export const BUILT_FEATURES: ReadonlySet<Feature> = new Set<Feature>(['branding', 'allVenues', 'prioritySupport', 'debriefPack']);
+export const BUILT_FEATURES: ReadonlySet<Feature> = new Set<Feature>(['branding', 'allVenues', 'premiumVenues', 'venueBuilder', 'prioritySupport', 'debriefPack']);
 /** Whether more breakout rooms than the venue's standard two can be used yet. */
 export const EXTRA_BREAKOUT_ROOMS_BUILT = false;
 
@@ -109,6 +111,7 @@ export const PLANS: Record<PlanId, Plan> = {
     highlights: [
       { text: 'No delegate limit' },
       { text: 'Unlimited breakout rooms', built: EXTRA_BREAKOUT_ROOMS_BUILT },
+      { text: 'Venue builder: design your own venue', feature: 'venueBuilder' },
       { text: 'Premium venues', feature: 'premiumVenues' },
       { text: 'Sponsors, analytics and CRM export', feature: 'analytics' },
       { text: 'Unlimited organisers' },

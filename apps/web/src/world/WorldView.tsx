@@ -17,7 +17,7 @@ import { type Card, type ChatLine, type ScreenMsg, WorldSession } from './sessio
 import { convertDeck, DECK_ACCEPT, isPowerPoint } from './slides';
 import { type EventFile, EventFilesApi, type ScreenId, ScreenSet, stripExt } from './screens';
 import { ScreenControls } from './ScreenControls';
-import { type BoardId, type Branding, getVenueDef, type Zone } from './venue';
+import { type BoardId, type Branding, resolveVenue, type VenueDef, type Zone } from './venue';
 import { type Stroke, Whiteboards } from './whiteboard';
 import { getSite, reportClientError } from '../site';
 import { checkSupport } from './support';
@@ -57,8 +57,8 @@ export interface WorldViewProps {
   stageRestricted?: boolean;
   /** Live mode: our join token, which proves to the server we were admitted (slide uploads). */
   joinToken?: string;
-  /** Which venue the event is in (a VenueDef id); The Atrium when left out. */
-  venue?: string;
+  /** Which venue the event is in: a catalogue id, or a whole definition from the venue builder. The Atrium when left out. */
+  venue?: string | VenueDef;
   /** The organiser's interest tags for Wingmate; a demo set when there are none. */
   interestTags?: string[];
   /** Solo demo: start with the camera on (chosen before joining). */
@@ -172,7 +172,7 @@ function Venue(props: WorldViewProps) {
   const [mapOpen, setMapOpen] = useState(false);
   const [emotesOpen, setEmotesOpen] = useState(false);
   const [showHelp, setShowHelp] = useState(true);
-  const venueDef = getVenueDef(props.venue);
+  const venueDef = resolveVenue(props.venue);
   const [zone, setZone] = useState<Zone>(venueDef.defaultZone);
   // Tips and help were written for The Atrium; say where things are in other venues.
   const hallLabel = venueDef.rooms.find((r) => r.stage)?.label ?? 'the hall';

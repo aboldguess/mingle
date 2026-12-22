@@ -20,6 +20,7 @@ import { webhookRoutes } from './routes/webhooks.js';
 import { siteRoutes } from './routes/site.js';
 import { passportRoutes } from './routes/passport.js';
 import { boothRoutes } from './routes/booths.js';
+import { venueRoutes } from './routes/venues.js';
 import { fileRoutes } from './routes/files.js';
 import { eventRoutes } from './routes/events.js';
 import { safetyRoutes } from './routes/safety.js';
@@ -129,6 +130,7 @@ export async function buildApp(deps: AppDeps): Promise<FastifyInstance> {
 
   await app.register(authRoutes, { prefix: '/api/auth' });
   await app.register(orgRoutes, { prefix: '/api/orgs' });
+  await app.register(venueRoutes, { prefix: '/api' });
   await app.register(meetingRoutes, { prefix: '/api' });
   await app.register(billingRoutes, { prefix: '/api' });
   await app.register(webhookRoutes, { prefix: '/api/webhooks' });

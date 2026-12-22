@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { banner, canvasTexture, carpet, checkerFloor, neonSign, plaque, wallPanel } from '../textures';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { banner, canvasTexture, carpet, checkerFloor, neonSign, plaque, shade, wallPanel } from '../textures';
 import type { BoothSlot, PropDef, Rect, RoomDef, Side, StageDef, VenueDef, WallSide, WallStyle } from './types';
 import { venueZones, type Zone, type ZoneKind } from './zones';
 
@@ -146,7 +147,7 @@ export function buildVenue(def: VenueDef): Venue {
     return mesh;
   };
   const rawSeats: Array<Omit<Seat, 'room'>> = [];
-  const ctx: Ctx = { group, boxes, addBox, tickers, seats: rawSeats };
+  const ctx: Ctx = { group, boxes, addBox, tickers, seats: rawSeats, chairs: [], mainScreen: null };
 
   // ---------- Rooms ----------
   const glass = new THREE.MeshPhysicalMaterial({ color: '#cfe3ea', transparent: true, opacity: 0.22, roughness: 0.1, metalness: 0, depthWrite: false });
@@ -160,6 +161,7 @@ export function buildVenue(def: VenueDef): Venue {
   for (const room of def.rooms) {
     buildFloor(ctx, room);
     for (const side of Object.keys(room.sides) as Side[]) buildWall(ctx, room, side, room.sides[side]!, glass, frameMat);
+    for (const run of room.runs ?? []) buildWall(ctx, room, run.side, run, glass, frameMat);
     if (room.sign) buildDoorSign(ctx, room);
     if (room.stage) {
       const built = buildHall(ctx, room, room.stage, def);
@@ -172,10 +174,13 @@ export function buildVenue(def: VenueDef): Venue {
   }
   if (!screen || !screenIdle || !podiumMonitor || !rope) throw new Error(`Venue ${def.id} needs a main hall with a stage`);
 
+  ctx.mainScreen = screen;
+
   // ---------- Props ----------
   const brandSigns: { logo: Array<{ mat: THREE.MeshBasicMaterial; def: Extract<PropDef, { type: 'logo' }> }>; sponsor: Array<{ mat: THREE.MeshToonMaterial; def: Extract<PropDef, { type: 'banner' }> }> } = { logo: [], sponsor: [] };
   const kiosks: THREE.Vector2[] = [];
   for (const p of def.props) buildProp(ctx, p, brandSigns, kiosks);
+  flushChairs(ctx);
 
   // ---------- Booths ----------
   const booths = (def.booths ?? []).map((slot) => buildBoothShell(ctx, slot));
@@ -208,12 +213,12 @@ export function buildVenue(def: VenueDef): Venue {
     yaw: def.spawn.yaw,
   });
 
-  const logoFont = (name: string) => (name.length > 12 ? `800 ${Math.max(56, Math.floor(1350 / name.length))}px "Trebuchet MS", system-ui, sans-serif` : '800 150px "Trebuchet MS", system-ui, sans-serif');
   const setBranding = (b: Branding | null) => {
     for (const { mat, def: d } of brandSigns.logo) {
       mat.map?.dispose();
-      const name = b?.name.trim().toUpperCase().slice(0, 28) || d.text;
-      mat.map = plaque(name, b?.color || d.color, 1024, 256, logoFont(name));
+      const own = b?.name.trim().toUpperCase().slice(0, 28);
+      const name = own || d.text;
+      mat.map = !own && d.image ? pictureTexture(d.image, name, d.color) : plaque(name, b?.color || d.color, 1024, 256, logoFont(name));
       mat.needsUpdate = true;
     }
     for (const { mat, def: d } of brandSigns.sponsor) {
@@ -253,12 +258,52 @@ export function buildVenue(def: VenueDef): Venue {
   };
 }
 
+/** Lettering that shrinks to fit a long name. */
+const logoFont = (name: string) => (name.length > 12 ? `800 ${Math.max(56, Math.floor(1350 / name.length))}px "Trebuchet MS", system-ui, sans-serif` : '800 150px "Trebuchet MS", system-ui, sans-serif');
+
+/** Just some props (and maybe a booth) on their own, for the venue builder to show and drag about. */
+export function buildPiece(props: PropDef[], booth?: BoothSlot): { group: THREE.Group; tick(dt: number): void } {
+  const group = new THREE.Group();
+  const tickers: Ctx['tickers'] = [];
+  const addBox: Ctx['addBox'] = (b, material, opts = {}) => {
+    if (!material) return null;
+    const bottom = opts.bottom ?? 0;
+    const top = opts.visualTop ?? b.top;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(b.maxX - b.minX, top - bottom, b.maxZ - b.minZ), material);
+    mesh.position.set((b.minX + b.maxX) / 2, (top + bottom) / 2, (b.minZ + b.maxZ) / 2);
+    group.add(mesh);
+    return mesh;
+  };
+  const ctx: Ctx = { group, boxes: [], addBox, tickers, seats: [], chairs: [], mainScreen: null };
+  for (const p of props) buildProp(ctx, p, { logo: [], sponsor: [] }, []);
+  if (booth) buildBoothShell(ctx, booth);
+  flushChairs(ctx);
+  return { group, tick: (dt) => tickers.forEach((t) => t(dt)) };
+}
+
+/** Free everything a group holds on the graphics card. */
+export function disposeGroup(root: THREE.Object3D) {
+  root.traverse((o) => {
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Points || o instanceof THREE.Line)) return;
+    o.geometry.dispose();
+    if (o instanceof THREE.InstancedMesh) o.dispose();
+    for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+      (m as THREE.MeshBasicMaterial).map?.dispose();
+      m.dispose();
+    }
+  });
+}
+
 interface Ctx {
   group: THREE.Group;
   boxes: Box[];
   addBox: (b: Box, material: THREE.Material | null, opts?: { bottom?: number; visualTop?: number; collide?: boolean }) => THREE.Mesh | null;
   tickers: Array<(dt: number) => void>;
   seats: Array<Omit<Seat, 'room'>>;
+  /** Chairs collected as the props are built, then drawn together by flushChairs. */
+  chairs: Array<{ x: number; z: number; yaw: number; color: string; office: boolean }>;
+  /** The big screen, for relay screens to copy. */
+  mainScreen: Venue['screen'] | null;
 }
 
 // ------------------------------------------------------------------ shell
@@ -303,8 +348,8 @@ function buildWall({ group, addBox }: Ctx, room: RoomDef, side: Side, spec: Wall
   const outside = !spec.center && !isGlass && !isRail;
   // The wall's span along its length, and its band across.
   const ext = outside ? thick : 0;
-  const from = (alongX ? r.minX : r.minZ) - ext;
-  const to = (alongX ? r.maxX : r.maxZ) + ext;
+  const from = spec.span ? spec.span[0] : (alongX ? r.minX : r.minZ) - ext;
+  const to = spec.span ? spec.span[1] : (alongX ? r.maxX : r.maxZ) + ext;
   const edge = side === 'minX' ? r.minX : side === 'maxX' ? r.maxX : side === 'minZ' ? r.minZ : r.maxZ;
   const sign = side === 'minX' || side === 'minZ' ? -1 : 1;
   const [b0, b1] = outside ? (sign < 0 ? [edge - thick, edge] : [edge, edge + thick]) : [edge - thick / 2, edge + thick / 2];
@@ -478,7 +523,7 @@ function buildHall({ group, addBox, seats }: Ctx, room: RoomDef, s: StageDef, de
   const screenH = screenW * (9 / 16);
   const bottom = s.screen.bottom ?? 2.2;
   const sx = s.screen.x ?? cx;
-  const screenIdle = idleScreenTexture(def.name, s.idleText);
+  const screenIdle = idleScreenTexture(def.name, s.idleText, s.idleBrand);
   const frame = new THREE.Mesh(new THREE.BoxGeometry(screenW + screenW * 0.042, screenH + screenW * 0.042, 0.3), toon('#111111'));
   frame.position.set(sx, bottom + screenH / 2, hall.minZ + 0.2);
   group.add(frame);
@@ -536,7 +581,51 @@ function buildHall({ group, addBox, seats }: Ctx, room: RoomDef, s: StageDef, de
   };
 }
 
-function idleScreenTexture(name: string, text?: string): THREE.CanvasTexture {
+/** Draw a picture (a logo) inside a box, as big as fits, once it has loaded. */
+function drawPicture(tex: THREE.CanvasTexture, src: string, box: { x: number; y: number; w: number; h: number }, before?: (ctx: CanvasRenderingContext2D) => void) {
+  const img = new Image();
+  img.onload = () => {
+    const ctx = (tex.image as HTMLCanvasElement).getContext('2d')!;
+    before?.(ctx);
+    const k = Math.min(box.w / img.width, box.h / img.height);
+    ctx.drawImage(img, box.x + (box.w - img.width * k) / 2, box.y + (box.h - img.height * k) / 2, img.width * k, img.height * k);
+    tex.needsUpdate = true;
+  };
+  img.src = src;
+}
+
+/** A logo sign with a picture on it; the name shows until (or unless) the picture loads. */
+function pictureTexture(src: string, name: string, color: string): THREE.CanvasTexture {
+  const tex = plaque(name, color, 1024, 256, logoFont(name));
+  drawPicture(tex, src, { x: 24, y: 12, w: 976, h: 232 }, (ctx) => ctx.clearRect(0, 0, 1024, 256));
+  return tex;
+}
+
+function idleScreenTexture(name: string, text?: string, own?: StageDef['idleBrand']): THREE.CanvasTexture {
+  if (own) {
+    const back = (ctx: CanvasRenderingContext2D, w: number, h: number) => {
+      ctx.fillStyle = shade(own.color, -0.72);
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = own.color;
+      ctx.fillRect(0, h - 26, w, 26);
+    };
+    const tex = canvasTexture(1280, 720, (ctx, w, h) => {
+      back(ctx, w, h);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      const size = Math.min(150, Math.floor(1700 / Math.max(6, own.title.length)));
+      ctx.font = `900 ${size}px "Trebuchet MS", system-ui, sans-serif`;
+      ctx.fillText(own.title, w / 2, own.image ? h * 0.68 : h * 0.48);
+      ctx.font = '600 46px system-ui, sans-serif';
+      ctx.fillStyle = shade(own.color, 0.6);
+      ctx.fillText(own.line, w / 2, own.image ? h * 0.8 : h * 0.64);
+      ctx.font = '500 28px system-ui, sans-serif';
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillText('Step up to the podium to present', w / 2, h * 0.9);
+    });
+    if (own.image) drawPicture(tex, own.image, { x: 240, y: 60, w: 800, h: 320 });
+    return tex;
+  }
   return canvasTexture(1280, 720, (ctx, w, h) => {
     const g = ctx.createLinearGradient(0, 0, w, h);
     g.addColorStop(0, '#20252e');
@@ -615,7 +704,7 @@ function buildBreakout({ group, boxes }: Ctx, room: RoomDef, frameMat: THREE.Mat
     const side = o.sides[OPP[b.board]];
     if (o.id !== room.id && side?.center && o.rect[OPP[b.board]] === edge0) centred = side;
   }
-  const edge = edge0 + (centred ? (inward * (centred.thick ?? WALL)) / 2 : 0);
+  const edge = edge0 + (b.inset !== undefined ? inward * b.inset : centred ? (inward * (centred.thick ?? WALL)) / 2 : 0);
   // Facing the wall (direction d = -inward along its axis), your right is (-dz, dx).
   const d = alongX ? [0, -inward] : [-inward, 0];
   const right = [-d[1]!, d[0]!];
@@ -806,10 +895,10 @@ type BrandSigns = {
   sponsor: Array<{ mat: THREE.MeshToonMaterial; def: Extract<PropDef, { type: 'banner' }> }>;
 };
 
-function buildProp({ group, boxes, addBox, tickers, seats }: Ctx, p: PropDef, brand: BrandSigns, kiosks: THREE.Vector2[]) {
+function buildProp({ group, boxes, addBox, tickers, seats, chairs, mainScreen }: Ctx, p: PropDef, brand: BrandSigns, kiosks: THREE.Vector2[]) {
   switch (p.type) {
     case 'chair': {
-      group.add(chairMesh(p.x, p.z, p.yaw, p.color ?? '#3d4a5c', p.office ?? false));
+      chairs.push({ x: p.x, z: p.z, yaw: p.yaw, color: p.color ?? '#3d4a5c', office: p.office ?? false });
       seats.push({ x: p.x, z: p.z, yaw: p.yaw, top: 0.47 });
       return;
     }
@@ -848,9 +937,9 @@ function buildProp({ group, boxes, addBox, tickers, seats }: Ctx, p: PropDef, br
         c.strokeRect(0, 0, cw, ch);
         c.strokeRect(cw / 2, 0, 0.5, ch);
         c.strokeRect(0, ch / 2, cw, 0.5);
-        c.fillStyle = '#ffffff';
+        c.fillStyle = p.panel ?? '#ffffff';
         c.fillRect(cw * 0.06, ch * 0.06, cw * 0.38, ch * 0.38);
-        c.fillStyle = 'rgba(255,250,235,0.9)';
+        c.fillStyle = p.panel ?? 'rgba(255,250,235,0.9)';
         c.fillRect(cw * 0.09, ch * 0.09, cw * 0.32, ch * 0.32);
       });
       tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
@@ -880,6 +969,65 @@ function buildProp({ group, boxes, addBox, tickers, seats }: Ctx, p: PropDef, br
       m.position.set(p.x, p.y, p.z);
       m.rotation.y = p.rotY ?? 0;
       group.add(m);
+      return;
+    }
+    case 'relay': {
+      const h = p.w * (9 / 16);
+      const r = new THREE.Group();
+      r.position.set(p.x, 0, p.z);
+      r.rotation.y = p.rotY ?? 0;
+      const dark = toon('#15171c');
+      const back = new THREE.Mesh(new THREE.BoxGeometry(p.w + 0.16, h + 0.16, 0.12), dark);
+      back.position.set(0, 0.75 + h / 2, 0);
+      // Shares the big screen's own material, so it always shows the same thing.
+      const face = new THREE.Mesh(new THREE.PlaneGeometry(p.w, h), mainScreen?.material ?? new THREE.MeshBasicMaterial({ map: relayIdle(), toneMapped: false }));
+      face.position.set(0, 0.75 + h / 2, 0.07);
+      face.name = 'relayScreen';
+      if (mainScreen) tickers.push(() => face.scale.copy(mainScreen.scale));
+      for (const sx of [-1, 1]) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.75, 0.1), dark);
+        leg.position.set(sx * p.w * 0.36, 0.375, 0);
+        const foot = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.06, 0.55), dark);
+        foot.position.set(sx * p.w * 0.36, 0.03, 0);
+        r.add(leg, foot);
+      }
+      r.add(back, face);
+      group.add(r);
+      const across = Math.abs(Math.sin(p.rotY ?? 0)) > 0.5;
+      const [hx, hz] = across ? [0.15, p.w / 2 + 0.08] : [p.w / 2 + 0.08, 0.15];
+      boxes.push({ minX: p.x - hx, maxX: p.x + hx, minZ: p.z - hz, maxZ: p.z + hz, top: BIG });
+      return;
+    }
+    case 'lamp': {
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 1.7, 8), toon('#3b3d44'));
+      pole.position.set(p.x, 0.85, p.z);
+      const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.22, 0.05, 16), toon('#3b3d44'));
+      foot.position.set(p.x, 0.025, p.z);
+      const globe = new THREE.Mesh(new THREE.SphereGeometry(0.22, 18, 14), new THREE.MeshBasicMaterial({ color: p.color ?? '#ffe9b8' }));
+      globe.position.set(p.x, 1.85, p.z);
+      group.add(pole, foot, globe);
+      boxes.push({ minX: p.x - 0.2, maxX: p.x + 0.2, minZ: p.z - 0.2, maxZ: p.z + 0.2, top: 2 });
+      return;
+    }
+    case 'stars': {
+      const rnd = mulberry(p.seed ?? 5);
+      const n = 1400;
+      const at = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) {
+        // Even over the whole sphere, so there are stars below the windows too.
+        const y = rnd() * 2 - 1;
+        const a = rnd() * Math.PI * 2;
+        const s = Math.sqrt(1 - y * y) * 150;
+        at.set([Math.cos(a) * s, y * 150, Math.sin(a) * s], i * 3);
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(at, 3));
+      group.add(new THREE.Points(geo, new THREE.PointsMaterial({ color: '#ffffff', size: 1.6, sizeAttenuation: false, fog: false })));
+      const planet = new THREE.Mesh(new THREE.SphereGeometry(38, 40, 28), new THREE.MeshBasicMaterial({ map: planetTexture(), fog: false }));
+      planet.position.set(70, -18, 105);
+      planet.rotation.z = 0.35;
+      group.add(planet);
+      tickers.push((dt) => (planet.rotation.y += dt * 0.01));
       return;
     }
     case 'sciencePark':
@@ -1017,7 +1165,7 @@ function buildProp({ group, boxes, addBox, tickers, seats }: Ctx, p: PropDef, br
       return;
     }
     case 'logo': {
-      const mat = new THREE.MeshBasicMaterial({ map: plaque(p.text, p.color, 1024, 256, '800 150px "Trebuchet MS", system-ui, sans-serif'), transparent: true });
+      const mat = new THREE.MeshBasicMaterial({ map: p.image ? pictureTexture(p.image, p.text, p.color) : plaque(p.text, p.color, 1024, 256, logoFont(p.text)), transparent: true });
       const m = new THREE.Mesh(new THREE.PlaneGeometry(p.w, p.h), mat);
       m.position.set(p.x, p.y, p.z);
       m.rotation.y = p.rotY ?? 0;
@@ -1269,39 +1417,70 @@ function buildProp({ group, boxes, addBox, tickers, seats }: Ctx, p: PropDef, br
   }
 }
 
-/** A chair facing `yaw` (the way the sitter looks): seat, back, legs; office chairs get a star base. Walk-through, so tables stay reachable. */
-function chairMesh(x: number, z: number, yaw: number, color: string, office: boolean): THREE.Group {
-  const g = new THREE.Group();
-  const mat = toon(color);
-  const metal = toon('#4a4e57');
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.08, 0.48), mat);
-  seat.position.y = 0.45;
-  const back = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.5, 0.07), mat);
-  back.position.set(0, 0.74, 0.24);
-  back.rotation.x = 0.08;
-  g.add(seat, back);
+function relayIdle(): THREE.CanvasTexture {
+  return canvasTexture(640, 360, (ctx, w, h) => {
+    ctx.fillStyle = '#20252e';
+    ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '700 38px system-ui, sans-serif';
+    ctx.fillText('Same as the big screen', w / 2, h / 2 + 12);
+  });
+}
+
+function planetTexture(): THREE.CanvasTexture {
+  return canvasTexture(512, 256, (c, w, h) => {
+    const rnd = mulberry(9);
+    for (let y = 0; y < h; y += 8) {
+      c.fillStyle = ['#e8a06a', '#d98a5b', '#f0b98a', '#c9744f', '#e39a78'][Math.floor(rnd() * 5)]!;
+      c.fillRect(0, y, w, 8);
+    }
+    c.fillStyle = 'rgba(160, 70, 50, 0.7)';
+    c.beginPath();
+    c.ellipse(w * 0.3, h * 0.62, 34, 15, 0, 0, Math.PI * 2);
+    c.fill();
+  });
+}
+
+/** Chair parts, merged into one shape for the upholstery and one for the metalwork. */
+function chairGeometry(office: boolean): { soft: THREE.BufferGeometry; metal: THREE.BufferGeometry } {
+  const back = new THREE.BoxGeometry(0.5, 0.5, 0.07).rotateX(0.08).translate(0, 0.74, 0.24);
+  const soft = mergeGeometries([new THREE.BoxGeometry(0.5, 0.08, 0.48).translate(0, 0.45, 0), back])!;
+  const parts: THREE.BufferGeometry[] = [];
   if (office) {
-    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.36, 8), metal);
-    post.position.y = 0.23;
-    g.add(post);
+    parts.push(new THREE.CylinderGeometry(0.035, 0.035, 0.36, 8).translate(0, 0.23, 0));
     for (let i = 0; i < 5; i++) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.04, 0.3), metal);
       const a = (i / 5) * Math.PI * 2;
-      leg.position.set(Math.sin(a) * 0.15, 0.05, Math.cos(a) * 0.15);
-      leg.rotation.y = a;
-      g.add(leg);
+      parts.push(new THREE.BoxGeometry(0.04, 0.04, 0.3).rotateY(a).translate(Math.sin(a) * 0.15, 0.05, Math.cos(a) * 0.15));
     }
   } else {
-    for (const [lx, lz] of [[-0.21, -0.2], [0.21, -0.2], [-0.21, 0.2], [0.21, 0.2]] as Array<[number, number]>) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.42, 0.04), metal);
-      leg.position.set(lx, 0.21, lz);
-      g.add(leg);
+    for (const [lx, lz] of [[-0.21, -0.2], [0.21, -0.2], [-0.21, 0.2], [0.21, 0.2]] as const) parts.push(new THREE.BoxGeometry(0.04, 0.42, 0.04).translate(lx, 0.21, lz));
+  }
+  return { soft, metal: mergeGeometries(parts)! };
+}
+
+/**
+ * Draw every chair collected so far. A chair faces `yaw` (the way the sitter
+ * looks) and can be walked through, so tables stay reachable. All chairs of
+ * one colour and kind are two draw calls however many there are.
+ */
+function flushChairs({ group, chairs }: Ctx) {
+  const kinds = new Map<string, Ctx['chairs']>();
+  for (const c of chairs) {
+    const k = `${c.color}|${c.office}`;
+    kinds.set(k, [...(kinds.get(k) ?? []), c]);
+  }
+  const m = new THREE.Matrix4();
+  for (const same of kinds.values()) {
+    const { soft, metal } = chairGeometry(same[0]!.office);
+    for (const [geo, mat] of [[soft, toon(same[0]!.color)], [metal, toon('#4a4e57')]] as const) {
+      const mesh = new THREE.InstancedMesh(geo, mat, same.length);
+      // The sitter faces -z in chair space when yaw is 0, like the camera.
+      same.forEach((c, i) => mesh.setMatrixAt(i, m.makeRotationY(c.yaw).setPosition(c.x, 0, c.z)));
+      group.add(mesh);
     }
   }
-  g.position.set(x, 0, z);
-  // The sitter faces -z in chair space when yaw is 0, like the camera.
-  g.rotation.y = yaw;
-  return g;
+  chairs.length = 0;
 }
 
 /**

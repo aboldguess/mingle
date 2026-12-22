@@ -11,7 +11,8 @@ import { cardInput } from '../lib/passport.js';
 import { entitlementsFor } from '../services/entitlements.js';
 import { roomNameFor } from '../services/livekit.js';
 import { checkModelIsolated, MAX_MODEL_UPLOAD, ModelError } from '../services/models.js';
-import { PLINTHS, venueById } from '../venues.js';
+import { PLINTHS } from '../venues.js';
+import { eventBooths, eventVenueInfo } from '../services/venues.js';
 import { loadMeeting } from './meetings.js';
 
 /** Data-message topic for booth state. Clients apply it only when it comes from the server. */
@@ -159,7 +160,7 @@ export const boothRoutes: FastifyPluginAsync = async (app) => {
     const access = await loadMeeting(db, req.params.code, user);
     if (!access.isHost) throw forbidden('Only the host can assign booths');
     const { exhibitors: list } = z.object({ exhibitors: z.array(exhibitorInput).max(200) }).parse(req.body ?? {});
-    const venue = venueById(access.meeting.venueId);
+    const venue = await eventVenueInfo(db, access.meeting);
     const slots = new Set((venue?.booths ?? []).map((b) => b.id));
     for (const x of list) if (!slots.has(x.slot)) throw badRequest(`${venue?.name ?? 'This venue'} has no booth "${x.slot}"`, 'unknown_booth');
     if (new Set(list.map((x) => x.slot)).size !== list.length) throw badRequest('Each booth can only have one exhibitor', 'duplicate_booth');
@@ -206,7 +207,7 @@ export const boothRoutes: FastifyPluginAsync = async (app) => {
     }
     if (body.models) {
       const have = new Map(booth.models.map((m) => [m.hash, m]));
-      const plinths = PLINTHS[venueById(access.meeting.venueId)?.booths.find((b) => b.id === booth.slot)?.size ?? 'S'];
+      const plinths = PLINTHS[(await eventBooths(db, access.meeting)).find((b) => b.id === booth.slot)?.size ?? 'S'];
       let shown = 0;
       const models: BoothModel[] = [];
       for (const m of body.models) {
@@ -243,7 +244,7 @@ export const boothRoutes: FastifyPluginAsync = async (app) => {
       }
       const hash = await storeAsset('model', 'model/gltf-binary', checked.glb);
       if (booth.models.some((m) => m.hash === hash)) return { booth: serializeBooth(booth, true) };
-      const plinths = PLINTHS[venueById(access.meeting.venueId)?.booths.find((b) => b.id === booth.slot)?.size ?? 'S'];
+      const plinths = PLINTHS[(await eventBooths(db, access.meeting)).find((b) => b.id === booth.slot)?.size ?? 'S'];
       const name = mask((req.query.name ?? 'Model').replace(/\.(glb|gltf|stl|obj)$/i, '').slice(0, 60)) || 'Model';
       const models = [...booth.models, { hash, name, caption: '', onShow: booth.models.filter((m) => m.onShow).length < plinths, triangles: checked.triangles }];
       const row = await save(access.meeting.code, booth.id, { models });

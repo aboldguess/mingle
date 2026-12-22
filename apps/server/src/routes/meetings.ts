@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, asc, desc, eq, gte, inArray, isNull, lt, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, lt, ne, or } from 'drizzle-orm';
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { Db } from '../db/client.js';
@@ -11,7 +11,9 @@ import { badRequest, conflict, forbidden, HttpError, notFound, unauthorized } fr
 import { hasBlockedWord, maskText } from '../lib/filter.js';
 import { doorLimit, effectivePlan, eventEntitlements, type EventEntitlements } from '../entitlements.js';
 import { venueAllowed, venueById } from '../venues.js';
+import { isCustomVenueId } from '../blueprint.js';
 import { entitlementsFor } from '../services/entitlements.js';
+import { eventBlueprint, findVenue, keepLayout } from '../services/venues.js';
 import { convertDeckToPdf, MAX_DECK_BYTES, officeStatus, PPTX_TYPE } from '../services/convert.js';
 import { roomNameFor, type MediaService } from '../services/livekit.js';
 
@@ -56,8 +58,14 @@ function cleanTags(tags: string[], blockedWords: Parameters<typeof maskText>[1])
 }
 
 /** Refuse a venue that doesn't exist or that this event's plan doesn't include. */
-function checkVenue(venueId: string | undefined, ent: EventEntitlements) {
+async function checkVenue(db: Db, orgId: string, venueId: string | undefined, ent: EventEntitlements): Promise<void> {
   if (venueId === undefined) return;
+  if (isCustomVenueId(venueId)) {
+    // Someone else's venue gets the same answer as one that isn't there.
+    if (!(await findVenue(db, orgId, venueId))) throw badRequest('That venue does not exist', 'unknown_venue');
+    if (!ent.features.includes('venueBuilder')) throw new HttpError(403, 'venue_locked', 'Your own venues come with Pro, or an Event Pass for this event.');
+    return;
+  }
   const venue = venueById(venueId);
   if (!venue) throw badRequest('That venue does not exist', 'unknown_venue');
   if (!venueAllowed(venue, ent.features)) {
@@ -215,8 +223,17 @@ async function issueJoin(
   let startedAt = meeting.startedAt;
   if (meeting.status !== 'live' || !startedAt) {
     startedAt = new Date();
-    await deps.db.update(meetings).set({ status: 'live', startedAt, endedAt: null }).where(eq(meetings.id, meeting.id));
+    await deps.db.transaction(async (tx) => {
+      // The first one in opens the doors and fixes the layout. Anyone arriving at the same moment waits here, then finds it done.
+      const opened = await tx
+        .update(meetings)
+        .set({ status: 'live', startedAt, endedAt: null })
+        .where(and(eq(meetings.id, meeting.id), or(ne(meetings.status, 'live'), isNull(meetings.startedAt))))
+        .returning({ venueId: meetings.venueId });
+      if (opened[0]) await keepLayout(tx, { id: meeting.id, venueId: opened[0].venueId });
+    });
   }
+  const blueprint = await eventBlueprint(deps.db, { ...meeting, status: 'live' });
   // Remember who came: it unlocks the event's debrief pack for them afterwards.
   await deps.db
     .insert(eventAttendees)
@@ -240,7 +257,9 @@ async function issueJoin(
     isPresenter,
     role,
     /** Which venue to build. An unknown id (an older server's venue) falls back to The Atrium. */
-    venueId: venueById(meeting.venueId)?.id ?? 'atrium',
+    venueId: blueprint ? meeting.venueId : (venueById(meeting.venueId)?.id ?? 'atrium'),
+    /** The layout itself, when it was made in the venue builder. */
+    venue: blueprint ? { id: meeting.venueId, blueprint } : null,
     /** The organiser's interest tags, for matchmaking. */
     interestTags: meeting.interestTags,
     /** The stage starts roped off when the host pre-agreed who presents. */
@@ -290,7 +309,7 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     body.title = maskText(body.title, blockedWords);
     if (body.interestTags) body.interestTags = cleanTags(body.interestTags, blockedWords);
     // A new event has no unlocks yet, so the plan alone decides.
-    checkVenue(body.venueId, eventEntitlements(effectivePlan(org)));
+    await checkVenue(db, org.id, body.venueId, eventEntitlements(effectivePlan(org)));
     let meeting: Meeting | undefined;
     for (let attempt = 0; attempt < 5 && !meeting; attempt++) {
       [meeting] = await db
@@ -336,8 +355,9 @@ export const meetingRoutes: FastifyPluginAsync = async (app) => {
     if (body.title) body.title = maskText(body.title, blockedWords);
     if (body.interestTags) body.interestTags = cleanTags(body.interestTags, blockedWords);
     // Saving the venue it already has is always fine (the plan may have changed since).
-    if (body.venueId !== undefined && body.venueId !== access.meeting.venueId) checkVenue(body.venueId, await entitlementsFor(db, access.meeting, access.org));
+    if (body.venueId !== undefined && body.venueId !== access.meeting.venueId) await checkVenue(db, access.org.id, body.venueId, await entitlementsFor(db, access.meeting, access.org));
     const [updated] = await db.update(meetings).set(body).where(eq(meetings.id, access.meeting.id)).returning();
+    if (updated!.status === 'live' && updated!.venueId !== access.meeting.venueId) await keepLayout(db, updated!);
     await audit(db, req, { orgId: access.org.id, actorId: user.id, action: 'meeting.updated', target: access.meeting.code });
     return { meeting: serializeMeeting(updated!, config.APP_URL) };
   });
