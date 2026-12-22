@@ -2,6 +2,7 @@ const { chromium } = require('playwright');
 // Trust and safety in a live venue: block, report, the host's report list and ban, plus
 // the forgotten-password email flow. Needs the same setup as venue.smoke.cjs, with the API
 // log at API_LOG (emails are written there when SMTP_URL is not set).
+// The API needs OPERATOR_NAME="Test Operator".
 //   BASE_URL=http://localhost:5173 API_LOG=/tmp/api.log node e2e/safety.smoke.cjs
 const fs = require('node:fs');
 const BASE = process.env.BASE_URL ?? 'http://localhost:3000';
